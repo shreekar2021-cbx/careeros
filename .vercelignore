@@ -1,0 +1,10 @@
+.env
+.env.*
+.neon
+dist
+dist-server
+*.tsbuildinfo
+coverage
+playwright-report
+test-results
+.playwright-mcp

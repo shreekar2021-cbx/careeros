@@ -1,0 +1,323 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { authClient } from '../lib/authClient';
+import {
+  buildGuestMigrationPatch,
+  clearAccountStores,
+  fetchAuthenticatedAccountState,
+  fetchRuntimeCapabilities,
+  hydrateAccountStores,
+  syncRegisteredAccountPatch,
+  type PersistedAccountStatePayload,
+} from '../services/accountSync';
+import {
+  getActiveRegisteredUser,
+  setActiveRegisteredUser,
+  type AuthenticatedAccountUser,
+} from '../storage/accountScope';
+import {
+  activatePersonalSession,
+  loadActiveDashboardSession,
+  notifyProfileSessionChange,
+} from '../storage/profileStorage';
+
+export interface AuthActionResult {
+  ok: boolean;
+  error?: string;
+  hasSavedProfile?: boolean;
+}
+
+interface AuthContextValue {
+  user: AuthenticatedAccountUser | null;
+  authChecked: boolean;
+  authConfigured: boolean;
+  databaseConfigured: boolean;
+  signInWithEmail: (
+    email: string,
+    password: string,
+  ) => Promise<AuthActionResult>;
+  signUpWithEmail: (options: {
+    name: string;
+    email: string;
+    password: string;
+    carryForwardGuest?: boolean;
+  }) => Promise<AuthActionResult>;
+  signOutAccount: () => Promise<void>;
+  refreshAccountSession: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthenticatedAccountUser | null>(() =>
+    getActiveRegisteredUser(),
+  );
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(true);
+  const [databaseConfigured, setDatabaseConfigured] = useState(true);
+  const sessionRevision = useRef(0);
+
+  const applyServerState = useCallback(
+    (
+      nextUser: AuthenticatedAccountUser,
+      state: PersistedAccountStatePayload,
+      activatePersonal = false,
+    ) => {
+      const previousUser = getActiveRegisteredUser();
+      if (previousUser && previousUser.id !== nextUser.id) {
+        clearAccountStores(previousUser.id);
+      }
+      hydrateAccountStores(nextUser.id, state);
+      setActiveRegisteredUser(nextUser);
+      setUser(nextUser);
+      setAuthChecked(true);
+      if (activatePersonal) {
+        activatePersonalSession();
+      } else {
+        notifyProfileSessionChange();
+      }
+    },
+    [],
+  );
+
+  const refreshAccountSession = useCallback(async (signal?: AbortSignal) => {
+    const revision = ++sessionRevision.current;
+    const caps = await fetchRuntimeCapabilities(signal);
+    if (signal?.aborted || revision !== sessionRevision.current) return;
+    if (caps) {
+      setAuthConfigured(caps.authConfigured);
+      setDatabaseConfigured(caps.databaseConfigured);
+      if (!caps.authConfigured) {
+        const previousUser = getActiveRegisteredUser();
+        if (previousUser) clearAccountStores(previousUser.id);
+        setActiveRegisteredUser(null);
+        setUser(null);
+        setAuthChecked(true);
+        notifyProfileSessionChange();
+        return;
+      }
+    }
+
+    const loaded = await fetchAuthenticatedAccountState(signal);
+    if (signal?.aborted || revision !== sessionRevision.current) return;
+    if (loaded) {
+      const currentSession = loadActiveDashboardSession();
+      const preserveDemo = currentSession.mode === 'demo';
+      applyServerState(loaded.user, loaded.state, !preserveDemo);
+    } else {
+      const prevUser = getActiveRegisteredUser();
+      if (prevUser) {
+        clearAccountStores(prevUser.id);
+      }
+      setActiveRegisteredUser(null);
+      setUser(null);
+      notifyProfileSessionChange();
+    }
+    setAuthChecked(true);
+  }, [applyServerState]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    // Strict Mode can dispose the first setup before account hydration starts.
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void refreshAccountSession(controller.signal);
+    });
+    return () => controller.abort();
+  }, [refreshAccountSession]);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<AuthActionResult> => {
+      if (!authConfigured) {
+        return {
+          ok: false,
+          error:
+            'Registered authentication requires DATABASE_URL and BETTER_AUTH_SECRET to be configured on this server.',
+        };
+      }
+
+      try {
+        const revision = ++sessionRevision.current;
+        const res = await authClient.signIn.email({
+          email: email.trim(),
+          password,
+        });
+        if (revision !== sessionRevision.current) return { ok: false };
+
+        if (res.error) {
+          return {
+            ok: false,
+            error:
+              res.error.message ||
+              'Unable to sign in with that email and password.',
+          };
+        }
+
+        const loaded = await fetchAuthenticatedAccountState();
+        if (revision !== sessionRevision.current) return { ok: false };
+        if (!loaded) {
+          return {
+            ok: false,
+            error:
+              'Signed in, but could not retrieve your persistent profile from Postgres.',
+          };
+        }
+
+        applyServerState(loaded.user, loaded.state, true);
+        return {
+          ok: true,
+          hasSavedProfile: Boolean(loaded.state.profile),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Network error while signing in.',
+        };
+      }
+    },
+    [applyServerState, authConfigured],
+  );
+
+  const signUpWithEmail = useCallback(
+    async (options: {
+      name: string;
+      email: string;
+      password: string;
+      carryForwardGuest?: boolean;
+    }): Promise<AuthActionResult> => {
+      if (!authConfigured) {
+        return {
+          ok: false,
+          error:
+            'Account creation requires DATABASE_URL and BETTER_AUTH_SECRET to be configured on this server.',
+        };
+      }
+
+      try {
+        const revision = ++sessionRevision.current;
+        const res = await authClient.signUp.email({
+          name: options.name.trim(),
+          email: options.email.trim(),
+          password: options.password,
+        });
+        if (revision !== sessionRevision.current) return { ok: false };
+
+        if (res.error) {
+          return {
+            ok: false,
+            error:
+              res.error.message ||
+              'Unable to create an account with these details.',
+          };
+        }
+
+        const loaded = await fetchAuthenticatedAccountState();
+        if (revision !== sessionRevision.current) return { ok: false };
+        if (!loaded) {
+          return {
+            ok: false,
+            error:
+              'Account created, but session hydration failed. Try signing in directly.',
+          };
+        }
+
+        applyServerState(loaded.user, loaded.state, true);
+
+        if (options.carryForwardGuest && !loaded.state.profile) {
+          const migration = buildGuestMigrationPatch();
+          if (migration) {
+            const pushed = await syncRegisteredAccountPatch(migration);
+            if (revision !== sessionRevision.current) return { ok: false };
+            if (pushed) {
+              const reloaded = await fetchAuthenticatedAccountState();
+              if (revision !== sessionRevision.current) return { ok: false };
+              if (reloaded) {
+                applyServerState(reloaded.user, reloaded.state, true);
+                return {
+                  ok: true,
+                  hasSavedProfile: Boolean(reloaded.state.profile),
+                };
+              }
+            }
+          }
+        }
+
+        return {
+          ok: true,
+          hasSavedProfile: Boolean(loaded.state.profile),
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Network error while creating your account.',
+        };
+      }
+    },
+    [applyServerState, authConfigured],
+  );
+
+  const signOutAccount = useCallback(async () => {
+    const revision = ++sessionRevision.current;
+    const active = getActiveRegisteredUser();
+
+    try {
+      await authClient.signOut();
+    } catch {
+      // Clear local session cleanly even if network call fails
+    }
+    if (revision !== sessionRevision.current) return;
+
+    if (active) {
+      clearAccountStores(active.id);
+    }
+    setActiveRegisteredUser(null);
+    setUser(null);
+    notifyProfileSessionChange();
+  }, []);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      authChecked,
+      authConfigured,
+      databaseConfigured,
+      signInWithEmail,
+      signUpWithEmail,
+      signOutAccount,
+      refreshAccountSession,
+    }),
+    [
+      authChecked,
+      authConfigured,
+      databaseConfigured,
+      refreshAccountSession,
+      signInWithEmail,
+      signOutAccount,
+      signUpWithEmail,
+      user,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error('useAuth must be used inside AuthProvider.');
+  }
+  return ctx;
+}
