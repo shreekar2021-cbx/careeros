@@ -50,6 +50,17 @@ describe('local sliding window', () => {
     expect(getClientRateLimitKey(headers, '127.0.0.1')).toBe('127.0.0.1');
     expect(getClientRateLimitKey(headers, 'invalid-address')).toBe('unknown');
   });
+
+  it('prunes expired empty buckets and caps total distinct clients in one window', async () => {
+    const { SlidingWindowRateLimiter } = await import('../../../server/rateLimiter.js');
+    const quota = new SlidingWindowRateLimiter(1, 5_000);
+    expect(quota.consume('ephemeral-student').allowed).toBe(true);
+    vi.advanceTimersByTime(6_000);
+    for (let i = 0; i < 10_000; i++) {
+      expect(quota.consume(`client-${i}`).allowed).toBe(true);
+    }
+    expect(quota.consume('ephemeral-student')).toEqual({ allowed: false, retryAfterSeconds: 5 });
+  });
 });
 
 describe('shared Vercel quota with mocked Neon', () => {

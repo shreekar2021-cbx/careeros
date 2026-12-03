@@ -253,6 +253,22 @@ describe('structured model responses', () => {
     });
     expect(geminiCreate).toHaveBeenCalledTimes(1);
   });
+
+  it('rejects empty Gemini candidate outputs across all fallback models', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'gemini-fixture');
+    geminiCreate.mockResolvedValue({ output_text: '' });
+
+    await expect(invokeStructuredAi(options)).rejects.toMatchObject({
+      code: 'AI_GENERATION_FAILED',
+      statusCode: 502,
+    });
+    expect(geminiCreate).toHaveBeenCalledTimes(3);
+  });
+
+  it('leaves primitive schema nodes untouched during strict JSON sanitization', () => {
+    expect(sanitizeSchemaForStrictJson(null)).toBeNull();
+    expect(sanitizeSchemaForStrictJson('string')).toBe('string');
+  });
 });
 
 describe('profile fingerprint', () => {

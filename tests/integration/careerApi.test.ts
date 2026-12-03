@@ -360,4 +360,112 @@ describe('career API request boundaries', () => {
     expect(await denied.json()).toMatchObject({ code: 'RATE_LIMITED' });
     expect(mockedFetch).not.toHaveBeenCalled();
   });
+
+  it('matches preferredCareerTitle case-insensitively and rejects mismatched IDs or unsafe primary URLs', async () => {
+    const POST = await careerHandler();
+    mockedFetch.mockResolvedValueOnce(groqResponse({
+      ...careerModelOutput,
+      selectedCareerId: 'unrecognized-id',
+    }));
+    const byTitle = await POST(request('/api/career/intelligence', {
+      profile: fixtureProfile,
+      preferredCareerTitle: '  research analyst ',
+    }));
+    expect(byTitle.status).toBe(200);
+    expect(await byTitle.json()).toMatchObject({ selectedCareerId: 'research-analyst' });
+
+    mockedFetch.mockResolvedValueOnce(groqResponse({
+      ...careerModelOutput,
+      selectedCareerId: 'missing-career-id',
+    }));
+    const badCareer = await POST(request('/api/career/intelligence', { profile: fixtureProfile }));
+    expect(badCareer.status).toBe(502);
+    expect(await badCareer.json()).toMatchObject({ code: 'AI_INVALID_OUTPUT' });
+
+    mockedFetch.mockResolvedValueOnce(groqResponse({
+      ...careerModelOutput,
+      firstLearningResource: {
+        ...careerModelOutput.firstLearningResource,
+        url: 'https://unknown-academy.org/python-course',
+      },
+    }));
+    const ungroundedPrimary = await POST(request('/api/career/intelligence', { profile: fixtureProfile }));
+    expect(ungroundedPrimary.status).toBe(502);
+    expect(await ungroundedPrimary.json()).toMatchObject({ code: 'AI_UNVERIFIED_URL' });
+  });
+
+  it('rejects duplicate readiness question IDs before invoking AI', async () => {
+    const postReadiness = await readinessHandler();
+    const dupQuestions = evaluateReadinessPayload.questions.map((q, idx) =>
+      idx === 1 ? { ...q, id: evaluateReadinessPayload.questions[0].id } : q,
+    );
+    const dupRes = await postReadiness(request('/api/career/readiness', {
+      ...evaluateReadinessPayload,
+      questions: dupQuestions,
+    }));
+    expect(dupRes.status).toBe(400);
+    expect(await dupRes.json()).toMatchObject({ code: 'INVALID_ANSWERS' });
+    expect(mockedFetch).not.toHaveBeenCalled();
+  });
+
+  it('maps client-aborted AI requests to 499 REQUEST_ABORTED', async () => {
+    const POST = await careerHandler();
+    const abortController = new AbortController();
+    let notifyStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      notifyStarted = resolve;
+    });
+    mockedFetch.mockImplementationOnce((_url, init) => {
+      notifyStarted();
+      return new Promise<Response>((_resolve, reject) => {
+        if (init?.signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        init?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    });
+
+    const abortedPromise = POST(new Request(new URL('/api/career/intelligence', origin), {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ profile: fixtureProfile }),
+      signal: abortController.signal,
+    }));
+    await started;
+    abortController.abort();
+    const abortedRes = await abortedPromise;
+    expect(abortedRes.status).toBe(499);
+    expect(await abortedRes.json()).toMatchObject({ code: 'REQUEST_ABORTED' });
+  });
+
+  it('enforces concurrent AI generation limits and maps unexpected errors to 500', async () => {
+    const POST = await careerHandler();
+    const pending: Array<() => void> = [];
+    mockedFetch.mockImplementation(() => new Promise((resolve) => {
+      pending.push(() => resolve(groqResponse(careerModelOutput)));
+    }));
+    const inFlight = Array.from({ length: 8 }, () =>
+      POST(request('/api/career/intelligence', { profile: fixtureProfile })),
+    );
+    await vi.waitFor(() => expect(pending).toHaveLength(8));
+
+    const busy = await POST(request('/api/career/intelligence', { profile: fixtureProfile }));
+    expect(busy.status).toBe(503);
+    expect(await busy.json()).toMatchObject({ code: 'SERVER_BUSY' });
+
+    pending.forEach((resolve) => resolve());
+    const completed = await Promise.all(inFlight);
+    expect(completed.every((res) => res.status === 200)).toBe(true);
+
+    verifyUrl.mockRejectedValueOnce(new Error('Unexpected reachability failure'));
+    mockedFetch.mockResolvedValueOnce(groqResponse(careerModelOutput));
+    const internalErr = await POST(request('/api/career/intelligence', { profile: fixtureProfile }));
+    expect(internalErr.status).toBe(500);
+    expect(await internalErr.json()).toMatchObject({ code: 'INTERNAL_ERROR' });
+  });
 });

@@ -191,4 +191,16 @@ describe('Vercel auth handlers with the Better Auth memory adapter', () => {
     expect(await retry.json()).toBeNull();
     expect(schemaRunner).toHaveBeenCalledTimes(2);
   });
+
+  it('routes PUT, PATCH, DELETE, and OPTIONS requests on the catch-all auth handler with security headers', async () => {
+    const { PUT, PATCH, DELETE, OPTIONS } = await import('../../api/auth/[...all].js');
+    for (const handler of [PUT, PATCH, DELETE, OPTIONS]) {
+      const response = await handler(request('/api/auth/get-session', {
+        method: 'GET',
+        headers: { Origin: origin },
+      }));
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    }
+  });
 });

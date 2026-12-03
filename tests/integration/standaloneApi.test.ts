@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import type { RequestListener, Server } from 'node:http';
+import { request as httpRequest, type RequestListener, type Server } from 'node:http';
 import { basename, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -128,5 +128,38 @@ describe('standalone Node HTTP transport using fixture static files', () => {
     });
     expect(oversized.status).toBe(413);
     expect(await oversized.json()).toMatchObject({ code: 'PAYLOAD_TOO_LARGE' });
+  });
+
+  it('serves exact root index.html, blocks traversal/bad encoding, and returns 404 on wrong API methods', async () => {
+    const port = Number(new URL(base).port);
+    const sendRaw = (path: string) =>
+      new Promise<{ status: number; body: string; cache: string | undefined }>((resolveReq) => {
+        const req = httpRequest({ hostname: '127.0.0.1', port, path, method: 'GET' }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => resolveReq({
+            status: res.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+            cache: typeof res.headers['cache-control'] === 'string' ? res.headers['cache-control'] : undefined,
+          }));
+        });
+        req.end();
+      });
+
+    const rootIndex = await sendRaw('/index.html');
+    expect(rootIndex.status).toBe(200);
+    expect(rootIndex.cache).toBe('no-cache');
+
+    const traversal = await sendRaw('/%5c../package.json');
+    expect(traversal.status).toBe(403);
+    expect(traversal.body).toBe('Forbidden');
+
+    const badEscape = await sendRaw('/%E0%A4%A');
+    expect(badEscape.status).toBe(400);
+    expect(badEscape.body).toBe('Bad Request');
+
+    const wrongMethod = await fetch(base + '/api/career/intelligence', { method: 'GET' });
+    expect(wrongMethod.status).toBe(404);
+    expect(await wrongMethod.json()).toMatchObject({ code: 'NOT_FOUND' });
   });
 });
