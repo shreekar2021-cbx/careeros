@@ -594,67 +594,19 @@ export function loadActiveDashboardSession(): ActiveDashboardSession {
   const demoEntry = getDemoProfileById(demoId);
   const storageAvailable = isStorageAvailable();
 
-  if (resolvedMode === 'demo' && demoEntry) {
-    return {
-      mode: 'demo',
-      accessMode: 'demo',
-      accountUserId: null,
-      accountUserName: registeredUser?.name ?? null,
-      profile: demoEntry.profile,
-      demoPersonaTitle: demoEntry.personaTitle,
-      hasPersonalProfile: Boolean(personal),
-      storageAvailable,
-    };
-  }
-
-  if (resolvedMode === 'personal') {
-    return {
-      mode: 'personal',
-      accessMode: getAccessModeKind('personal'),
-      accountUserId: registeredUser?.id ?? null,
-      accountUserName: registeredUser?.name ?? null,
-      profile: personal,
-      demoPersonaTitle: null,
-      hasPersonalProfile: Boolean(personal),
-      storageAvailable,
-    };
-  }
-
-  // Only fall back when activeMode has never been set
-  if (personal) {
-    return {
-      mode: 'personal',
-      accessMode: getAccessModeKind('personal'),
-      accountUserId: registeredUser?.id ?? null,
-      accountUserName: registeredUser?.name ?? null,
-      profile: personal,
-      demoPersonaTitle: null,
-      hasPersonalProfile: true,
-      storageAvailable,
-    };
-  }
-
-  if (demoEntry) {
-    return {
-      mode: 'demo',
-      accessMode: 'demo',
-      accountUserId: null,
-      accountUserName: registeredUser?.name ?? null,
-      profile: demoEntry.profile,
-      demoPersonaTitle: demoEntry.personaTitle,
-      hasPersonalProfile: false,
-      storageAvailable,
-    };
-  }
+  const activeDemo =
+    resolvedMode === 'demo' || (resolvedMode === null && !personal)
+      ? demoEntry
+      : null;
 
   return {
-    mode: 'personal',
-    accessMode: getAccessModeKind('personal'),
-    accountUserId: registeredUser?.id ?? null,
+    mode: activeDemo ? 'demo' : 'personal',
+    accessMode: activeDemo ? 'demo' : getAccessModeKind('personal'),
+    accountUserId: activeDemo ? null : registeredUser?.id ?? null,
     accountUserName: registeredUser?.name ?? null,
-    profile: null,
-    demoPersonaTitle: null,
-    hasPersonalProfile: false,
+    profile: activeDemo ? activeDemo.profile : personal,
+    demoPersonaTitle: activeDemo ? activeDemo.personaTitle : null,
+    hasPersonalProfile: Boolean(personal),
     storageAvailable,
   };
 }

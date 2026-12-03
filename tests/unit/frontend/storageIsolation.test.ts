@@ -106,6 +106,101 @@ describe('profile persistence', () => {
   });
 });
 
+describe('active dashboard session fallback', () => {
+  const activeModeKey = 'careeros.v1.activeMode';
+  const demoIdKey = 'careeros.v1.demo.selectedId';
+  const guestProfileKey = 'careeros.v1.personal.completed';
+
+  test('prefers the personal profile over a remembered Demo when no mode is selected', () => {
+    const guest = personalProfile();
+    localStorage.setItem(guestProfileKey, JSON.stringify(guest));
+    localStorage.setItem(demoIdKey, 'demo-commerce');
+
+    expect(profiles.loadActiveDashboardSession()).toMatchObject({
+      mode: 'personal',
+      accessMode: 'guest',
+      accountUserId: null,
+      profile: { id: guest.id },
+      demoPersonaTitle: null,
+      hasPersonalProfile: true,
+    });
+  });
+
+  test('uses the remembered Demo when no mode or current account profile is available', () => {
+    localStorage.setItem(guestProfileKey, JSON.stringify(personalProfile()));
+    profiles.hydrateRegisteredAccountProfile(bob.id, personalProfile());
+    accounts.setActiveRegisteredUser(alice);
+    localStorage.setItem(demoIdKey, 'demo-commerce');
+
+    expect(profiles.loadActiveDashboardSession()).toMatchObject({
+      mode: 'demo',
+      accessMode: 'demo',
+      accountUserId: null,
+      accountUserName: alice.name,
+      profile: { id: 'demo-commerce' },
+      demoPersonaTitle: 'Commerce student',
+      hasPersonalProfile: false,
+      storageAvailable: true,
+    });
+  });
+
+  test('keeps an explicit Personal preference without a profile even when Demo is available', () => {
+    profiles.selectDemoProfileSession('demo-commerce');
+    localStorage.setItem(activeModeKey, 'personal');
+
+    expect(profiles.loadActiveDashboardSession()).toMatchObject({
+      mode: 'personal',
+      accessMode: 'guest',
+      profile: null,
+      demoPersonaTitle: null,
+      hasPersonalProfile: false,
+    });
+  });
+
+  test.each([
+    { outcome: 'the account profile', accountProfile: { ...personalProfile(), id: 'alice-profile' } },
+    { outcome: 'an empty Registered session', accountProfile: null },
+  ])('falls back to $outcome when the saved Demo is unavailable', ({ accountProfile }) => {
+    localStorage.setItem(guestProfileKey, JSON.stringify(personalProfile()));
+    accounts.setActiveRegisteredUser(alice);
+    profiles.hydrateRegisteredAccountProfile(alice.id, accountProfile);
+    profiles.selectDemoProfileSession('demo-commerce');
+    localStorage.setItem(demoIdKey, 'unavailable-demo');
+
+    expect(profiles.loadActiveDashboardSession()).toMatchObject({
+      mode: 'personal',
+      accessMode: 'registered',
+      accountUserId: alice.id,
+      accountUserName: alice.name,
+      profile: accountProfile ? { id: accountProfile.id } : null,
+      demoPersonaTitle: null,
+      hasPersonalProfile: Boolean(accountProfile),
+    });
+    expect(localStorage.getItem(activeModeKey)).toBe('demo');
+    expect(localStorage.getItem(demoIdKey)).toBe('unavailable-demo');
+  });
+
+  test('uses the in-memory Demo and Personal preferences when browser storage is blocked', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Unavailable'); });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Unavailable'); });
+
+    profiles.selectDemoProfileSession('demo-medical');
+    expect(profiles.loadActiveDashboardSession()).toMatchObject({
+      accessMode: 'demo',
+      profile: { id: 'demo-medical' },
+      storageAvailable: false,
+    });
+
+    profiles.activatePersonalSession();
+    expect(profiles.loadActiveDashboardSession()).toMatchObject({
+      mode: 'personal',
+      accessMode: 'guest',
+      profile: null,
+      storageAvailable: false,
+    });
+  });
+});
+
 describe('career and readiness progress', () => {
   const profile = personalProfile();
   const plan = planFor(profile);
