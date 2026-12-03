@@ -248,6 +248,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           };
         }
 
+        // Activate the registered user first so syncRegisteredAccountPatch authorizes the migration PUT.
+        applyServerState(loaded.user, loaded.state, true);
+
         let finalLoaded = loaded;
         if (options.carryForwardGuest && !loaded.state.profile) {
           const migrated = await syncGuestProfileAfterSignUp(
@@ -257,9 +260,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
           if (!migrated) return { ok: false };
           finalLoaded = migrated;
+          if (migrated !== loaded) {
+            applyServerState(migrated.user, migrated.state, true);
+          }
         }
 
-        applyServerState(finalLoaded.user, finalLoaded.state, true);
         return {
           ok: true,
           hasSavedProfile: Boolean(finalLoaded.state.profile),
