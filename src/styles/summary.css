@@ -1,0 +1,77 @@
+/* ==========================================================================
+   Summary Specification List (Onboarding Review & Dashboard Profile)
+   ========================================================================== */
+
+.summary-view {
+  width: 100%;
+}
+
+.summary-view__header {
+  margin-bottom: 1.75rem;
+}
+
+.summary-list {
+  margin: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.summary-list__row {
+  display: grid;
+  grid-template-columns: 11.5rem minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0.75rem 1.25rem;
+  padding: 0.9375rem 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.summary-list__row--readonly {
+  grid-template-columns: 12rem minmax(0, 1fr);
+}
+
+.summary-list__label {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  font-weight: 475;
+}
+
+.summary-list__detail {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.summary-list__value {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.summary-edit-button {
+  background: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 0.375rem;
+  padding: 0.3125rem 0.6875rem;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color 160ms var(--ease-snappy),
+    border-color 160ms var(--ease-snappy);
+}
+
+.summary-edit-button:hover {
+  color: var(--color-text-primary);
+  border-color: rgba(255, 255, 255, 0.44);
+}
+
+.summary-edit-button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}

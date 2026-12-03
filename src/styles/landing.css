@@ -1,0 +1,315 @@
+/* ==========================================================================
+   Main Content & Hero Stage
+   ========================================================================== */
+
+.main-stage {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding-top: clamp(1.5rem, 4vh, 3.5rem);
+  padding-bottom: clamp(2.5rem, 8vh, 5.25rem);
+  padding-inline: max(var(--gutter-inline), env(safe-area-inset-left))
+    max(var(--gutter-inline), env(safe-area-inset-right));
+  outline: none;
+}
+
+.main-stage:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -4px;
+}
+
+.hero {
+  width: 100%;
+  max-width: 62rem;
+  margin-inline: auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.hero__headline {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: clamp(2.625rem, 6.4vw, 5.25rem);
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.032em;
+  outline: none;
+}
+
+.hero__headline:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 6px;
+  border-radius: 0.375rem;
+}
+
+.hero__phrase {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.hero__subtitle {
+  margin: clamp(1.25rem, 2.6vw, 1.875rem) 0 0;
+  max-width: min(44rem, 100%);
+  color: var(--color-text-secondary);
+  font-size: clamp(1.0625rem, 1.4vw, 1.25rem);
+  font-weight: 400;
+  line-height: 1.54;
+  letter-spacing: -0.008em;
+}
+
+.hero__actions {
+  margin-top: clamp(2rem, 4vw, 2.75rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.875rem;
+  flex-wrap: wrap;
+}
+
+.hero__modes {
+  margin-top: clamp(1.5rem, 3vw, 2.25rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}
+
+.hero__mode-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1875rem;
+  text-decoration: none;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.375rem;
+  transition: opacity 160ms var(--ease-snappy);
+}
+
+.hero__mode-link:hover {
+  opacity: 0.9;
+}
+
+.hero__mode-link:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 4px;
+}
+
+.hero__mode-title {
+  color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.hero__mode-desc {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  letter-spacing: -0.005em;
+}
+
+.hero__mode-signout {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.hero__mode-signout:hover {
+  color: var(--color-text-primary);
+}
+
+.hero__mode-sep {
+  width: 1px;
+  height: 1.75rem;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+/* ==========================================================================
+   Buttons / Action Links (Immediately Accessible at Frame 0)
+   ========================================================================== */
+
+.cta-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3.125rem;
+  padding: 0.75rem 1.75rem;
+  border-radius: 9999px;
+  font-family: inherit;
+  font-size: 0.96875rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 200ms var(--ease-snappy),
+    border-color 200ms var(--ease-snappy),
+    color 200ms var(--ease-snappy);
+}
+
+.cta-button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 3px;
+}
+
+.cta-button--primary {
+  background-color: var(--color-cta-primary-bg);
+  color: var(--color-cta-primary-fg);
+  border: 1px solid transparent;
+}
+
+.cta-button--primary:hover {
+  background-color: var(--color-cta-primary-bg-hover);
+}
+
+.cta-button--secondary {
+  background-color: var(--color-cta-secondary-bg);
+  color: var(--color-cta-secondary-fg);
+  border: 1px solid var(--color-cta-secondary-border);
+}
+
+.cta-button--secondary:hover {
+  background-color: var(--color-cta-secondary-bg-hover);
+  border-color: var(--color-cta-secondary-border-hover);
+}
+
+.cta-button__arrow {
+  display: inline-flex;
+  align-items: center;
+  transition: transform 220ms var(--ease-cinematic);
+}
+
+.cta-button:hover .cta-button__arrow,
+.cta-button:focus-visible .cta-button__arrow {
+  transform: translateX(3px);
+}
+
+/* ==========================================================================
+   Foundation Sub-Route Stage (/onboarding & /demo)
+   ========================================================================== */
+
+.foundation-route {
+  width: 100%;
+  max-width: 40rem;
+  margin-inline: auto;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.foundation-route__eyebrow {
+  margin: 0 0 0.875rem;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.foundation-route__title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: clamp(2.125rem, 4.5vw, 3.5rem);
+  font-weight: 500;
+  line-height: 1.08;
+  letter-spacing: -0.028em;
+  outline: none;
+}
+
+.foundation-route__title:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 6px;
+  border-radius: 0.375rem;
+}
+
+.foundation-route__description {
+  margin: 1.25rem 0 0;
+  max-width: 42ch;
+  color: var(--color-text-secondary);
+  font-size: clamp(1rem, 1.3vw, 1.125rem);
+  line-height: 1.6;
+  text-wrap: balance;
+}
+
+.foundation-route__actions {
+  margin-top: 2.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.875rem;
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   Bottom Stage Utility Bar (In-flow: never overlaps hero actions)
+   ========================================================================== */
+
+.stage-footer-bar {
+  width: 100%;
+  max-width: var(--container-max);
+  margin-inline: auto;
+  min-height: 3.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-bottom: clamp(1rem, 2.5vh, 1.5rem);
+  padding-inline: max(var(--gutter-inline), env(safe-area-inset-left))
+    max(var(--gutter-inline), env(safe-area-inset-right));
+}
+
+.motion-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 9999px;
+  background-color: var(--color-control-bg);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-control-border);
+  cursor: pointer;
+  transition:
+    background-color 180ms var(--ease-snappy),
+    border-color 180ms var(--ease-snappy);
+}
+
+.motion-toggle:hover {
+  background-color: var(--color-cta-secondary-bg-hover);
+  border-color: var(--color-control-border-hover);
+}
+
+.motion-toggle:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 3px;
+}
+
+/* ==========================================================================
+   Accessibility Utility
+   ========================================================================== */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

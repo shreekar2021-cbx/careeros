@@ -1,0 +1,124 @@
+/* ==========================================================================
+   Registered Authentication (/auth)
+   ========================================================================== */
+
+.auth-shell {
+  width: 100%;
+  max-width: 36rem;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+  padding-top: 0;
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.auth-config-notice {
+  margin-bottom: 0;
+}
+
+.auth-card {
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding-block: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.auth-tabs {
+  display: inline-flex;
+  gap: 1.25rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.auth-tab {
+  position: relative;
+  background: none;
+  border: 0;
+  padding: 0.5rem 0 0.75rem;
+  color: var(--color-text-muted);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 475;
+  cursor: pointer;
+  transition: color 160ms var(--ease-snappy);
+}
+
+.auth-tab:hover {
+  color: var(--color-text-secondary);
+}
+
+.auth-tab--active {
+  color: var(--color-text-primary);
+  font-weight: 500;
+}
+
+.auth-tab--active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background-color: var(--color-text-primary);
+}
+
+.auth-tab:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+
+.auth-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4375rem;
+}
+
+.auth-label {
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 475;
+}
+
+.auth-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.625rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.auth-checkbox input {
+  margin-top: 0.2rem;
+  accent-color: var(--color-text-primary);
+}
+
+.auth-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  flex-wrap: wrap;
+  padding-top: 0.25rem;
+}
+
+.auth-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}

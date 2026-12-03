@@ -1,0 +1,167 @@
+/* ==========================================================================
+   Step 2 — Demo Profile Selection & Dashboard Foundation
+   ========================================================================== */
+
+.demo-shell,
+.dashboard-shell {
+  width: 100%;
+  max-width: 52rem;
+  margin-inline: auto;
+  margin-bottom: auto;
+  padding-top: clamp(0.75rem, 3.2vh, 2.25rem);
+}
+
+.demo-header {
+  margin-bottom: 2rem;
+}
+
+.demo-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.demo-item {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding-block: 1.5rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.demo-item__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.demo-item__heading-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.875rem;
+}
+
+.demo-item__title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 1.25rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.demo-item__stage {
+  color: #e8be7a;
+  font-size: 0.84375rem;
+  font-weight: 475;
+}
+
+.demo-item__tagline {
+  margin: 0.4375rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.demo-item__specs {
+  margin: 1rem 0 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.625rem 1.5rem;
+}
+
+.demo-item__spec {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.demo-item__spec dt {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.demo-item__spec dd {
+  margin: 0;
+  color: #e2e8f0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.demo-item__action {
+  flex-shrink: 0;
+}
+
+.demo-item__button {
+  min-height: 2.75rem;
+  padding: 0.625rem 1.25rem;
+  font-size: 0.90625rem;
+}
+
+.demo-footer {
+  margin-top: 2rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.dashboard-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 2.25rem;
+}
+
+.dashboard-header__meta {
+  flex: 1;
+  min-width: 16rem;
+}
+
+.dashboard-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.dashboard-compact-cta {
+  min-height: 2.875rem;
+  padding: 0.625rem 1.25rem;
+  font-size: 0.90625rem;
+}
+
+.dashboard-section__heading {
+  margin: 0 0 0.875rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.dashboard-foundation-note {
+  margin-top: 2rem;
+  padding: 1.125rem 1.25rem;
+  border-radius: 0.625rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: rgba(11, 15, 22, 0.72);
+}
+
+.dashboard-foundation-note__title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.dashboard-foundation-note__copy {
+  margin: 0.375rem 0 0;
+  color: var(--color-text-secondary);
+  font-size: 0.90625rem;
+  line-height: 1.55;
+}

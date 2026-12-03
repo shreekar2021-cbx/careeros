@@ -1,0 +1,278 @@
+/* ==========================================================================
+   Internships & Job Readiness (/jobs)
+   ========================================================================== */
+
+.readiness-career-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin-bottom: 1.75rem;
+}
+
+.readiness-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.readiness-quiz {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.readiness-quiz__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.readiness-question-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.readiness-question-card {
+  padding-bottom: 1.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.readiness-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.readiness-question-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding: 0;
+}
+
+.readiness-question-meta {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.readiness-question-prompt {
+  color: var(--color-text-primary);
+  font-size: 1.0625rem;
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: -0.012em;
+}
+
+.q-list--compact {
+  gap: 0.5rem;
+}
+
+.readiness-quiz__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.readiness-report {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}
+
+.readiness-summary-block {
+  padding: 1.375rem 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+
+.readiness-summary-block__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.readiness-band {
+  color: var(--color-text-primary);
+  font-size: 1.125rem;
+  font-weight: 525;
+  letter-spacing: -0.015em;
+}
+
+.readiness-summary-block__copy {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.96875rem;
+  line-height: 1.55;
+}
+
+.readiness-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem 2.25rem;
+}
+
+.readiness-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.readiness-bullets {
+  margin: 0;
+  padding-left: 1.125rem;
+  color: var(--color-text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.readiness-bullets--gaps li {
+  color: #f3d7a7;
+}
+
+.readiness-prep-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.readiness-prep-item {
+  display: flex;
+  align-items: baseline;
+  gap: 0.875rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--color-text-secondary);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.readiness-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.readiness-review-item {
+  padding-bottom: 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.readiness-review-item__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.readiness-review-item__topic {
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.readiness-review-status {
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.readiness-review-status--strong {
+  color: #b7e4c7;
+}
+
+.readiness-review-status--gap {
+  color: #e8be7a;
+}
+
+.readiness-review-item__prompt {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.9375rem;
+  font-weight: 475;
+}
+
+.readiness-review-item__choice {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.84375rem;
+}
+
+.readiness-review-item__feedback {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.48;
+}
+
+.readiness-platforms {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem 2rem;
+}
+
+.readiness-platform-card {
+  padding-top: 0.875rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.readiness-platform-card__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.readiness-platform-card__title {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 0.96875rem;
+  font-weight: 500;
+}
+
+.readiness-platform-card__focus {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.readiness-platform-card__how {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
