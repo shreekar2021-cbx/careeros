@@ -27,6 +27,32 @@ afterEach(() => {
 });
 
 describe('career guidance request lifecycle', () => {
+  const cacheOwner = { id: 'cache-owner', email: 'cache-owner@example.test', name: 'Cache Owner' };
+
+  test.each([
+    { scope: 'personal', user: null },
+    { scope: `account.${cacheOwner.id}`, user: cacheOwner },
+  ])('loads a pre-refactor plan from the $scope cache without fetching', async ({ scope, user }) => {
+    const client = await import('../../../src/services/careerIntelligenceClient');
+    const accounts = await import('../../../src/storage/accountScope');
+    accounts.setActiveRegisteredUser(user);
+
+    const fingerprint = '1lj9jrn';
+    const cachedPlan = { ...plan, profileFingerprint: fingerprint };
+    localStorage.setItem(`careeros.v1.intelligence.${scope}`, JSON.stringify({
+      fingerprint,
+      plansByCareerId: { [cachedPlan.selectedCareerId]: cachedPlan },
+    }));
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+
+    expect(await client.resolveCareerIntelligence('personal', profile)).toMatchObject({
+      plan: cachedPlan,
+      fromCache: true,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   test('uses a cached career and sends only uncached alternatives to the API', async () => {
     const client = await import('../../../src/services/careerIntelligenceClient');
     const alternate = { ...planFor(profile, 'distributed-backend-engineer'), source: 'groq' as const };

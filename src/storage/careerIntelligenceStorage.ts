@@ -3,8 +3,10 @@ import type {
   CareerProgressState,
   ResourceProgressStatus,
 } from '../types/careerIntelligence';
-import type { ProfileMode, StudentProfile } from '../types/studentProfile';
+import type { ProfileMode } from '../types/studentProfile';
 import { getPersonalStorageScope } from './accountScope';
+
+export { computeProfileFingerprint as computeClientProfileFingerprint } from '../utils/profileFingerprint.js';
 
 const CACHE_KEY_PREFIX = 'careeros.v1.intelligence.';
 const PROGRESS_KEY_PREFIX = 'careeros.v1.progress.';
@@ -33,30 +35,6 @@ export function subscribeCareerProgress(listener: () => void): () => void {
   return () => {
     progressListeners.delete(listener);
   };
-}
-
-export function computeClientProfileFingerprint(profile: StudentProfile): string {
-  const canonical = JSON.stringify({
-    educationLevel: profile.educationLevel,
-    educationCustom: profile.educationCustom.trim(),
-    discipline: profile.academicDiscipline,
-    stage: profile.academicStage,
-    interests: [...profile.interests.selected, ...profile.interests.custom],
-    skills: profile.skills,
-    aspirations: profile.careerAspirations,
-    learningTime: profile.learningTime,
-    priorities: [
-      ...profile.careerPriorities.selected,
-      ...profile.careerPriorities.custom,
-    ],
-  });
-
-  let hash = 2166136261;
-  for (let i = 0; i < canonical.length; i++) {
-    hash ^= canonical.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
 }
 
 export function getScopeKey(mode: ProfileMode, profileId: string): string {

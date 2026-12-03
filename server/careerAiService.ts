@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import * as z from 'zod';
 import type { CareerIntelligencePlan } from '../src/types/careerIntelligence.js';
-import type { StudentProfile } from '../src/types/studentProfile.js';
+import { computeProfileFingerprint } from '../src/utils/profileFingerprint.js';
 import { loadLocalEnvFile } from './env.js';
 import { isUrlLiveReachable } from './resourceReachability.js';
 import {
@@ -11,6 +11,8 @@ import {
   type GeminiCareerOutput,
   type IntelligenceRequestPayload,
 } from './schemas.js';
+
+export { computeProfileFingerprint };
 
 export class AiServiceError extends Error {
   readonly statusCode: number;
@@ -112,30 +114,6 @@ GUIDANCE REQUIREMENTS:
    - Keep every field concise (1-2 crisp sentences for descriptions; under 6 words for disciplineFit).
    - Set costLabel strictly to "Free".
 5. selectedCareerId MUST exactly match the "id" field of the active career inside recommendations.`;
-
-export function computeProfileFingerprint(profile: StudentProfile): string {
-  const canonical = JSON.stringify({
-    educationLevel: profile.educationLevel,
-    educationCustom: profile.educationCustom.trim(),
-    discipline: profile.academicDiscipline,
-    stage: profile.academicStage,
-    interests: [...profile.interests.selected, ...profile.interests.custom],
-    skills: profile.skills,
-    aspirations: profile.careerAspirations,
-    learningTime: profile.learningTime,
-    priorities: [
-      ...profile.careerPriorities.selected,
-      ...profile.careerPriorities.custom,
-    ],
-  });
-
-  let hash = 2166136261;
-  for (let i = 0; i < canonical.length; i++) {
-    hash ^= canonical.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(36);
-}
 
 export function serializePromptData(value: object): string {
   return JSON.stringify(value, null, 2)
