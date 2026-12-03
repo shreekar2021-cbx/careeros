@@ -141,6 +141,112 @@ describe('readiness assessment lifecycle', () => {
     expect(storage.loadReadinessResult('personal', profile.id, career.id)).toEqual(result);
   });
 
+  test.each([
+    { problem: 'an evaluation payload', payload: result },
+    {
+      problem: 'invalid answer options',
+      payload: { ...quiz, questions: quiz.questions.map((question) => ({ ...question, options: ['Only one option'] })) },
+    },
+    {
+      problem: 'duplicate question IDs',
+      payload: { ...quiz, questions: quiz.questions.map((question) => ({ ...question, id: quiz.questions[0].id })) },
+    },
+    { problem: 'a different career', payload: { ...quiz, careerId: 'other-career' } },
+  ])('rejects quiz responses containing $problem', async ({ payload }) => {
+    const client = await import('../../../src/services/readinessClient');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(payload)));
+
+    await expect(client.generateCareerReadinessQuiz(assessment))
+      .rejects.toThrow('The readiness service returned an invalid quiz.');
+  });
+
+  test.each([
+    { problem: 'a quiz payload', payload: quiz },
+    {
+      problem: 'invalid question feedback',
+      payload: { ...result, questionFeedback: result.questionFeedback.map((item) => ({ ...item, isStrong: 'true' })) },
+    },
+    {
+      problem: 'an unsafe discovery link',
+      payload: { ...result, discoveryPlatforms: [{ ...result.discoveryPlatforms[0], url: 'http://example.com' }] },
+    },
+    { problem: 'a different career', payload: { ...result, careerId: 'other-career' } },
+  ])('preserves the saved evaluation when the response contains $problem', async ({ payload }) => {
+    const client = await import('../../../src/services/readinessClient');
+    const accounts = await import('../../../src/storage/accountScope');
+    const storage = await import('../../../src/storage/readinessStorage');
+    accounts.setActiveRegisteredUser({ id: 'readiness-owner', email: 'owner@example.test', name: 'Readiness Owner' });
+    storage.saveReadinessResult('personal', profile.id, result);
+    const storageKey = 'careeros.v1.readiness.account.readiness-owner';
+    const previousStorage = localStorage.getItem(storageKey);
+    const fetch = vi.fn().mockResolvedValue(Response.json(payload));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(client.evaluateCareerReadinessAnswers({ ...assessment, quiz, answers }))
+      .rejects.toThrow('The readiness service returned an invalid evaluation.');
+    expect(localStorage.getItem(storageKey)).toBe(previousStorage);
+    expect(storage.loadAllPersonalReadinessResults()).toEqual({ [career.id]: result });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('preserves valid response fields and existing results for other careers', async () => {
+    const client = await import('../../../src/services/readinessClient');
+    const storage = await import('../../../src/storage/readinessStorage');
+    const longCareer = { ...career, title: 'Research Engineer '.repeat(9).trim() };
+    const otherResult = { ...result, careerId: 'other-career' };
+    const { modelUsed: _modelUsed, ...resultWithoutModel } = result;
+    const validResult = {
+      ...resultWithoutModel,
+      careerTitle: longCareer.title,
+      extraMetadata: { format: 'compatible-extension' },
+    };
+    storage.saveReadinessResult('personal', profile.id, otherResult);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(validResult)));
+
+    await expect(client.evaluateCareerReadinessAnswers({ ...assessment, career: longCareer, quiz, answers }))
+      .resolves.toStrictEqual(validResult);
+    expect(storage.loadAllPersonalReadinessResults()).toStrictEqual({
+      [career.id]: validResult,
+      [otherResult.careerId]: otherResult,
+    });
+  });
+
+  test.each([
+    { action: 'generate', fallback: 'Unable to generate career readiness assessment (502).' },
+    { action: 'evaluate', fallback: 'Unable to evaluate readiness answers (502).' },
+  ])('preserves $action API errors and rejects invalid JSON', async ({ action, fallback }) => {
+    const client = await import('../../../src/services/readinessClient');
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ error: 'Readiness service is busy.' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({}, { status: 502 }))
+      .mockResolvedValueOnce(new Response('not JSON'));
+    vi.stubGlobal('fetch', fetch);
+
+    const request = action === 'generate'
+      ? () => client.generateCareerReadinessQuiz(assessment)
+      : () => client.evaluateCareerReadinessAnswers({ ...assessment, quiz, answers });
+    await expect(request()).rejects.toThrow('Readiness service is busy.');
+    await expect(request()).rejects.toThrow(fallback);
+    await expect(request()).rejects.toBeInstanceOf(SyntaxError);
+  });
+
+  test('keeps cancellation ahead of validating an evaluation returned after abort', async () => {
+    const client = await import('../../../src/services/readinessClient');
+    const storage = await import('../../../src/storage/readinessStorage');
+    const response = deferredResponse();
+    const controller = new AbortController();
+    const fetch = vi.fn().mockReturnValue(response.promise);
+    vi.stubGlobal('fetch', fetch);
+
+    const pending = client.evaluateCareerReadinessAnswers({ ...assessment, quiz, answers, signal: controller.signal });
+    controller.abort();
+    response.resolve(Response.json({ schemaVersion: 1 }));
+
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(storage.loadAllPersonalReadinessResults()).toEqual({});
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   test('discards a delayed readiness response rather than saving into a new account', async () => {
     const client = await import('../../../src/services/readinessClient');
     const accounts = await import('../../../src/storage/accountScope');
