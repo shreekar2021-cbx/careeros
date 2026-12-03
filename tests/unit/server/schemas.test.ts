@@ -13,6 +13,7 @@ import {
   StudentProfileInputSchema,
   isAllowedFreeResourceUrl,
 } from '../../../server/schemas.js';
+import { getFreeResourceHost, getPublicHttpsHost } from '../../../server/urlPolicy.js';
 import {
   careerModelOutput,
   evaluateReadinessPayload,
@@ -127,6 +128,14 @@ describe('learning URL policy', () => {
     expect(DiscoveryPlatformSchema.safeParse(discovery).success).toBe(true);
     expect(DiscoveryPlatformSchema.safeParse({ ...discovery, url: 'file:///tmp/jobs' }).success)
       .toBe(false);
+  });
+
+  it('validates public HTTPS and non-paywalled resource hosts directly via urlPolicy', () => {
+    expect(getPublicHttpsHost('https://docs.python.org/3/')).toBe('docs.python.org');
+    expect(getPublicHttpsHost('https://127.0.0.1/path')).toBeNull();
+    expect(getPublicHttpsHost('https://[2001:db8::1]/path')).toBeNull();
+    expect(getFreeResourceHost('https://sub.coursera.org/learn')).toBeNull();
+    expect(getFreeResourceHost('https://openstax.org/subjects')).toBe('openstax.org');
   });
 });
 

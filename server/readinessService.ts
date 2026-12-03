@@ -1,4 +1,8 @@
-import type { DiscoveryPlatform, ReadinessAssessmentQuiz, ReadinessEvaluationResult } from '../src/types/readiness.js';
+import type {
+  DiscoveryPlatform,
+  ReadinessAssessmentQuiz,
+  ReadinessEvaluationResult,
+} from '../src/types/readiness.js';
 import type { DisciplineCategory } from '../src/types/studentProfile.js';
 import { AiServiceError, invokeStructuredAi, serializePromptData } from './careerAiService.js';
 import {
@@ -35,7 +39,7 @@ EVALUATION RULES:
 5. preparationActions (3-5 actionable next steps): specific things the student can practice, build, analyze, or document before applying for internships or entry-level roles.
 6. questionFeedback: MUST contain one entry per questionId matching the exact input questionId list, stating clearly why their selected option was strong or what misconception/gap it revealed.`;
 
-const DISCOVERY_PLATFORM_CATALOG: Record<string, DiscoveryPlatform> = {
+const DISCOVERY_PLATFORM_CATALOG = {
   linkedin: {
     id: 'platform-linkedin',
     name: 'LinkedIn Jobs & Internships',
@@ -100,111 +104,71 @@ const DISCOVERY_PLATFORM_CATALOG: Record<string, DiscoveryPlatform> = {
     howToUse:
       'Filter by "Internship" and issue area to find research assistant and editorial openings.',
   },
+} as const satisfies Record<string, DiscoveryPlatform>;
+
+type PlatformKey = keyof typeof DISCOVERY_PLATFORM_CATALOG;
+
+const DEFAULT_PLATFORM_KEYS: readonly PlatformKey[] = [
+  'linkedin',
+  'indeed',
+  'internshala',
+  'idealist',
+];
+
+const DISCOVERY_PLATFORM_KEYS_BY_DISCIPLINE: Record<DisciplineCategory, readonly PlatformKey[]> = {
+  engineering: ['linkedin', 'wellfound', 'internshala', 'indeed'],
+  medicine: ['nih_training', 'linkedin', 'indeed', 'usajobs'],
+  commerce: ['linkedin', 'indeed', 'internshala', 'wellfound'],
+  business: ['linkedin', 'indeed', 'internshala', 'wellfound'],
+  law: ['idealist', 'linkedin', 'indeed', 'usajobs'],
+  humanities: ['idealist', 'linkedin', 'indeed', 'usajobs'],
+  science: ['nih_training', 'aicte', 'linkedin', 'indeed'],
+  design: ['wellfound', 'linkedin', 'internshala', 'idealist'],
+  other: DEFAULT_PLATFORM_KEYS,
 };
 
 export function getDiscoveryPlatformsForDiscipline(
   category: DisciplineCategory | null,
 ): DiscoveryPlatform[] {
-  switch (category) {
-    case 'engineering':
-      return [
-        DISCOVERY_PLATFORM_CATALOG.linkedin,
-        DISCOVERY_PLATFORM_CATALOG.wellfound,
-        DISCOVERY_PLATFORM_CATALOG.internshala,
-        DISCOVERY_PLATFORM_CATALOG.indeed,
-      ];
-    case 'medicine':
-      return [
-        DISCOVERY_PLATFORM_CATALOG.nih_training,
-        DISCOVERY_PLATFORM_CATALOG.linkedin,
-        DISCOVERY_PLATFORM_CATALOG.indeed,
-        DISCOVERY_PLATFORM_CATALOG.usajobs,
-      ];
-    case 'commerce':
-    case 'business':
-      return [
-        DISCOVERY_PLATFORM_CATALOG.linkedin,
-        DISCOVERY_PLATFORM_CATALOG.indeed,
-        DISCOVERY_PLATFORM_CATALOG.internshala,
-        DISCOVERY_PLATFORM_CATALOG.wellfound,
-      ];
-    case 'law':
-    case 'humanities':
-      return [
-        DISCOVERY_PLATFORM_CATALOG.idealist,
-        DISCOVERY_PLATFORM_CATALOG.linkedin,
-        DISCOVERY_PLATFORM_CATALOG.indeed,
-        DISCOVERY_PLATFORM_CATALOG.usajobs,
-      ];
-    case 'science':
-      return [
-        DISCOVERY_PLATFORM_CATALOG.nih_training,
-        DISCOVERY_PLATFORM_CATALOG.aicte,
-        DISCOVERY_PLATFORM_CATALOG.linkedin,
-        DISCOVERY_PLATFORM_CATALOG.indeed,
-      ];
-    case 'design':
-      return [
-        DISCOVERY_PLATFORM_CATALOG.wellfound,
-        DISCOVERY_PLATFORM_CATALOG.linkedin,
-        DISCOVERY_PLATFORM_CATALOG.internshala,
-        DISCOVERY_PLATFORM_CATALOG.idealist,
-      ];
-    default:
-      return [
-        DISCOVERY_PLATFORM_CATALOG.linkedin,
-        DISCOVERY_PLATFORM_CATALOG.indeed,
-        DISCOVERY_PLATFORM_CATALOG.internshala,
-        DISCOVERY_PLATFORM_CATALOG.idealist,
-      ];
-  }
+  const keys = category
+    ? DISCOVERY_PLATFORM_KEYS_BY_DISCIPLINE[category]
+    : DEFAULT_PLATFORM_KEYS;
+  return keys.map((key) => DISCOVERY_PLATFORM_CATALOG[key]);
 }
 
-export async function generateOrEvaluateReadiness(
-  payload: ReadinessRequestPayload,
-  abortSignal?: AbortSignal,
-): Promise<ReadinessAssessmentQuiz | ReadinessEvaluationResult> {
-  if (payload.action === 'generate') {
-    const prompt = `<student_context>
-${serializePromptData(
-  {
-    educationLevel: payload.profile.educationLevel,
-    academicDiscipline: payload.profile.academicDiscipline,
-    academicStage: payload.profile.academicStage,
-    skills: payload.profile.skills,
-    completedMilestoneTitles: payload.completedMilestoneTitles,
-  },
-)}
+function buildReadinessContextXml(payload: ReadinessRequestPayload): string {
+  return `<student_context>
+${serializePromptData({
+  educationLevel: payload.profile.educationLevel,
+  academicDiscipline: payload.profile.academicDiscipline,
+  academicStage: payload.profile.academicStage,
+  skills: payload.profile.skills,
+  completedMilestoneTitles: payload.completedMilestoneTitles,
+})}
 </student_context>
 
 <target_career>
 ${serializePromptData(payload.career)}
 </target_career>`;
+}
 
-    const result = await invokeStructuredAi({
-      schemaName: 'careeros_readiness_quiz',
-      systemInstruction: READINESS_QUIZ_SYSTEM,
-      userPrompt: prompt,
-      zodSchema: ReadinessQuizModelOutputSchema,
-      abortSignal,
-    });
+interface SubmittedAssessmentPair {
+  questionId: string;
+  topic: string;
+  prompt: string;
+  allOptions: string[];
+  selectedIndex: number;
+  selectedOption: string;
+}
 
-    return {
-      schemaVersion: 1,
-      careerId: payload.career.id,
-      careerTitle: payload.career.title,
-      disciplineLabel: payload.profile.academicDiscipline.label || 'General',
-      source: result.provider,
-      modelUsed: result.model,
-      generatedAt: new Date().toISOString(),
-      instructions: result.data.instructions,
-      questions: result.data.questions,
-    };
-  }
-
-  // Evaluate student's submitted answers
+function buildSubmittedAssessmentPairs(
+  payload: Extract<ReadinessRequestPayload, { action: 'evaluate' }>,
+): SubmittedAssessmentPair[] {
   const questionIds = new Set(payload.questions.map(({ id }) => id));
-  const answerLookup = new Map(payload.answers.map(({ questionId, selectedIndex }) => [questionId, selectedIndex]));
+  const answerLookup = new Map(
+    payload.answers.map(({ questionId, selectedIndex }) => [questionId, selectedIndex]),
+  );
+
   if (
     questionIds.size !== payload.questions.length ||
     answerLookup.size !== payload.answers.length ||
@@ -213,7 +177,7 @@ ${serializePromptData(payload.career)}
     throw new AiServiceError('Select one answer for every assessment question.', 400, 'INVALID_ANSWERS');
   }
 
-  const submittedPairs = payload.questions.map((q) => {
+  return payload.questions.map((q) => {
     const idx = answerLookup.get(q.id);
     if (idx === undefined || idx < 0 || idx >= q.options.length) {
       throw new AiServiceError(
@@ -231,40 +195,14 @@ ${serializePromptData(payload.career)}
       selectedOption: q.options[idx],
     };
   });
+}
 
-  const evalPrompt = `<student_context>
-${serializePromptData(
-  {
-    educationLevel: payload.profile.educationLevel,
-    academicDiscipline: payload.profile.academicDiscipline,
-    academicStage: payload.profile.academicStage,
-    skills: payload.profile.skills,
-    completedMilestoneTitles: payload.completedMilestoneTitles,
-  },
-)}
-</student_context>
-
-<target_career>
-${serializePromptData(payload.career)}
-</target_career>
-
-<submitted_assessment>
-${serializePromptData(submittedPairs)}
-</submitted_assessment>`;
-
-  const evalResult = await invokeStructuredAi({
-    schemaName: 'careeros_readiness_evaluation',
-    systemInstruction: READINESS_EVAL_SYSTEM,
-    userPrompt: evalPrompt,
-    zodSchema: ReadinessEvaluationModelOutputSchema,
-    abortSignal,
-  });
-
-  const feedbackByQid = new Map(
-    evalResult.data.questionFeedback.map((item) => [item.questionId, item]),
-  );
-
-  const normalizedFeedback = submittedPairs.map((pair) => {
+function normalizeQuestionFeedback(
+  pairs: SubmittedAssessmentPair[],
+  modelFeedback: ReadonlyArray<{ questionId: string; assessment: string; isStrong: boolean }>,
+): ReadinessEvaluationResult['questionFeedback'] {
+  const feedbackByQid = new Map(modelFeedback.map((item) => [item.questionId, item]));
+  return pairs.map((pair) => {
     const modelItem = feedbackByQid.get(pair.questionId);
     return {
       questionId: pair.questionId,
@@ -276,6 +214,50 @@ ${serializePromptData(submittedPairs)}
         'Review this workflow area alongside the preparation recommendations below.',
       isStrong: modelItem?.isStrong ?? false,
     };
+  });
+}
+
+export async function generateOrEvaluateReadiness(
+  payload: ReadinessRequestPayload,
+  abortSignal?: AbortSignal,
+): Promise<ReadinessAssessmentQuiz | ReadinessEvaluationResult> {
+  const contextXml = buildReadinessContextXml(payload);
+
+  if (payload.action === 'generate') {
+    const result = await invokeStructuredAi({
+      schemaName: 'careeros_readiness_quiz',
+      systemInstruction: READINESS_QUIZ_SYSTEM,
+      userPrompt: contextXml,
+      zodSchema: ReadinessQuizModelOutputSchema,
+      abortSignal,
+    });
+
+    return {
+      schemaVersion: 1,
+      careerId: payload.career.id,
+      careerTitle: payload.career.title,
+      disciplineLabel: payload.profile.academicDiscipline.label || 'General',
+      source: result.provider,
+      modelUsed: result.model,
+      generatedAt: new Date().toISOString(),
+      instructions: result.data.instructions,
+      questions: result.data.questions,
+    };
+  }
+
+  const submittedPairs = buildSubmittedAssessmentPairs(payload);
+  const evalPrompt = `${contextXml}
+
+<submitted_assessment>
+${serializePromptData(submittedPairs)}
+</submitted_assessment>`;
+
+  const evalResult = await invokeStructuredAi({
+    schemaName: 'careeros_readiness_evaluation',
+    systemInstruction: READINESS_EVAL_SYSTEM,
+    userPrompt: evalPrompt,
+    zodSchema: ReadinessEvaluationModelOutputSchema,
+    abortSignal,
   });
 
   return {
@@ -290,7 +272,10 @@ ${serializePromptData(submittedPairs)}
     verifiedStrengths: evalResult.data.verifiedStrengths,
     skillGaps: evalResult.data.skillGaps,
     preparationActions: evalResult.data.preparationActions,
-    questionFeedback: normalizedFeedback,
+    questionFeedback: normalizeQuestionFeedback(
+      submittedPairs,
+      evalResult.data.questionFeedback,
+    ),
     discoveryPlatforms: getDiscoveryPlatformsForDiscipline(
       payload.profile.academicDiscipline.category,
     ),

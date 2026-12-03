@@ -2,7 +2,14 @@ import type { LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { BlockList, isIP } from 'node:net';
-import { isAllowedFreeResourceUrl } from './schemas.js';
+import { isAllowedFreeResourceUrl } from './urlPolicy.js';
+
+const URL_PROBE_TIMEOUT_MS = 3_000;
+const MAX_REDIRECT_HOPS = 2;
+const HTTP_SUCCESS_MIN = 200;
+const HTTP_SUCCESS_EXCLUSIVE_MAX = 300;
+const IPV4_ADDRESS_FAMILY = 4;
+const IPV6_ADDRESS_FAMILY = 6;
 
 const reservedIpv4 = new BlockList();
 for (const [network, bits] of [
@@ -25,8 +32,9 @@ for (const [network, bits] of [
 
 export function isPrivateOrReservedIp(address: string): boolean {
   const ip = address.trim();
-  if (isIP(ip) === 4) return reservedIpv4.check(ip, 'ipv4');
-  if (isIP(ip) !== 6 || ip.includes('%')) return true;
+  const family = isIP(ip);
+  if (family === IPV4_ADDRESS_FAMILY) return reservedIpv4.check(ip, 'ipv4');
+  if (family !== IPV6_ADDRESS_FAMILY || ip.includes('%')) return true;
   return !globalUnicastIpv6.check(ip, 'ipv6') || reservedIpv6.check(ip, 'ipv6');
 }
 
@@ -40,7 +48,7 @@ async function resolveAddress(host: string, signal: AbortSignal): Promise<Lookup
     });
   });
   if (addresses.some(({ address }) => isPrivateOrReservedIp(address))) return undefined;
-  return addresses.find(({ family }) => family === 4) ?? addresses[0];
+  return addresses.find(({ family }) => family === IPV4_ADDRESS_FAMILY) ?? addresses[0];
 }
 
 function probeResource(url: URL, address: LookupAddress, method: 'HEAD' | 'GET', signal: AbortSignal) {
@@ -73,12 +81,12 @@ export async function isUrlLiveReachable(
   groundedUrls?: Set<string>,
   callerSignal?: AbortSignal,
 ): Promise<boolean> {
-  const timeoutSignal = AbortSignal.timeout(3000);
+  const timeoutSignal = AbortSignal.timeout(URL_PROBE_TIMEOUT_MS);
   const signal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal;
 
   try {
     let current = new URL(rawUrl);
-    for (let hop = 0; hop <= 2; hop++) {
+    for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
       if (!isAllowedFreeResourceUrl(current.href, groundedUrls)) return false;
       const address = await resolveAddress(current.hostname, signal);
       if (!address) return false;
@@ -88,7 +96,7 @@ export async function isUrlLiveReachable(
         response = await probeResource(current, address, 'GET', signal);
       }
       if (!redirectStatuses.has(response.status)) {
-        return response.status >= 200 && response.status < 300;
+        return response.status >= HTTP_SUCCESS_MIN && response.status < HTTP_SUCCESS_EXCLUSIVE_MAX;
       }
       if (!response.location) return false;
       current = new URL(response.location, current);

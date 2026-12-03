@@ -3,6 +3,16 @@ import { isIP } from 'node:net';
 import { neon } from '@neondatabase/serverless';
 import { getAuthSecret, getDatabaseUrl } from './env.js';
 
+const DEFAULT_MAX_REQUESTS = 15;
+const RATE_WINDOW_MS = 60_000;
+const MS_PER_SECOND = 1_000;
+const MIN_RETRY_AFTER_MS = 1_000;
+const MAX_LOCAL_BUCKETS = 10_000;
+const CLEANUP_BATCH_LIMIT = 500;
+const CLEANUP_INTERVAL_MS = 300_000;
+const SHARED_QUOTA_TIMEOUT_MS = 2_000;
+const SHARED_QUOTA_RETRY_COOLDOWN_MS = 15_000;
+
 interface BucketEntry {
   timestamps: number[];
 }
@@ -13,7 +23,7 @@ export class SlidingWindowRateLimiter {
   private readonly windowMs: number;
   private lastPruneAt = Date.now();
 
-  constructor(maxRequests = 15, windowMs = 60_000) {
+  constructor(maxRequests = DEFAULT_MAX_REQUESTS, windowMs = RATE_WINDOW_MS) {
     this.maxRequests = maxRequests;
     this.windowMs = windowMs;
   }
@@ -25,19 +35,19 @@ export class SlidingWindowRateLimiter {
     const cutoff = now - this.windowMs;
     const existing = this.buckets.get(key);
     // Limit memory when many new clients arrive during a single pruning window.
-    if (!existing && this.buckets.size >= 10_000) {
-      return { allowed: false, retryAfterSeconds: Math.ceil(this.windowMs / 1000) };
+    if (!existing && this.buckets.size >= MAX_LOCAL_BUCKETS) {
+      return { allowed: false, retryAfterSeconds: Math.ceil(this.windowMs / MS_PER_SECOND) };
     }
     const entry = existing ?? { timestamps: [] };
     entry.timestamps = entry.timestamps.filter((ts) => ts > cutoff);
 
     if (entry.timestamps.length >= this.maxRequests) {
       const oldestInWindow = entry.timestamps[0] ?? now;
-      const retryAfterMs = Math.max(1000, oldestInWindow + this.windowMs - now);
+      const retryAfterMs = Math.max(MIN_RETRY_AFTER_MS, oldestInWindow + this.windowMs - now);
       this.buckets.set(key, entry);
       return {
         allowed: false,
-        retryAfterSeconds: Math.ceil(retryAfterMs / 1000),
+        retryAfterSeconds: Math.ceil(retryAfterMs / MS_PER_SECOND),
       };
     }
 
@@ -61,7 +71,6 @@ export class SlidingWindowRateLimiter {
   }
 }
 
-const RATE_WINDOW_MS = 60_000;
 const policies = {
   ai: { limit: 20, fallback: 8 },
   account: { limit: 60, fallback: 30 },
@@ -89,7 +98,7 @@ const consumeSharedQuota = `
     WHERE $4::boolean AND window_start < now() - interval '1 day'
       AND (scope, client_key) <> ($1, $2)
     ORDER BY window_start
-    LIMIT 500 FOR UPDATE SKIP LOCKED
+    LIMIT ${CLEANUP_BATCH_LIMIT} FOR UPDATE SKIP LOCKED
   ), cleanup AS (
     DELETE FROM careeros_rate_limits old
     USING expired
@@ -123,25 +132,28 @@ export async function consumeRateLimit(scope: RateLimitScope, key: string) {
   if (!databaseUrl || !secret) return fallbackLimiters[scope].consume(key);
   if (Date.now() < sharedUnavailableUntil) return fallbackLimiters[scope].consume(key);
 
-  const clientKey = createHmac('sha256', secret).update(`careeros-quota:v1:${scope}:${key}`).digest('hex');
+  const clientKey = createHmac('sha256', secret)
+    .update(`careeros-quota:v1:${scope}:${key}`)
+    .digest('hex');
   const now = Date.now();
   const cleanup = now >= cleanupAfter;
-  if (cleanup) cleanupAfter = now + 300_000;
+  if (cleanup) cleanupAfter = now + CLEANUP_INTERVAL_MS;
 
   try {
     const rows = await neon(databaseUrl).query(consumeSharedQuota, [
       scope, clientKey, policies[scope].limit, cleanup,
     ], {
-      fetchOptions: { signal: AbortSignal.timeout(2000) },
+      fetchOptions: { signal: AbortSignal.timeout(SHARED_QUOTA_TIMEOUT_MS) },
     });
+    const remainingWindowMs = RATE_WINDOW_MS - (Date.now() % RATE_WINDOW_MS);
     return {
       allowed: rows.length > 0,
-      retryAfterSeconds: rows.length ? 0 : Math.max(1, Math.ceil((RATE_WINDOW_MS - (Date.now() % RATE_WINDOW_MS)) / 1000)),
+      retryAfterSeconds: rows.length ? 0 : Math.max(1, Math.ceil(remainingWindowMs / MS_PER_SECOND)),
     };
   } catch {
     const failedAt = Date.now();
     if (failedAt >= sharedUnavailableUntil) {
-      sharedUnavailableUntil = failedAt + 15_000;
+      sharedUnavailableUntil = failedAt + SHARED_QUOTA_RETRY_COOLDOWN_MS;
       console.warn('[CareerOS Rate Limit] Shared quota store unavailable. Applying local fallback limits.');
     }
     return fallbackLimiters[scope].consume(key);

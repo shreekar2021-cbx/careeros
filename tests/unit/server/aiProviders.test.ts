@@ -223,6 +223,36 @@ describe('structured model responses', () => {
     expect(mockedFetch).toHaveBeenCalledTimes(1);
     expect(geminiCreate).not.toHaveBeenCalled();
   });
+
+  it('rejects Groq auth errors without retrying JSON-object mode and surfaces empty responses', async () => {
+    vi.stubEnv('GROQ_API_KEY', 'groq-fixture');
+    mockedFetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
+
+    await expect(invokeStructuredAi(options)).rejects.toMatchObject({
+      code: 'AI_AUTH_ERROR',
+      statusCode: 503,
+    });
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+
+    mockedFetch.mockResolvedValue(Response.json({ choices: [{ message: { content: '' } }] }));
+    await expect(invokeStructuredAi(options)).rejects.toMatchObject({
+      code: 'AI_EMPTY_RESPONSE',
+      statusCode: 502,
+    });
+  });
+
+  it('classifies Gemini free-tier billing 403 errors cleanly without falling through models', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'gemini-fixture');
+    geminiCreate.mockRejectedValueOnce(
+      Object.assign(new Error('Free tier is not available in your region.'), { statusCode: 403 }),
+    );
+
+    await expect(invokeStructuredAi(options)).rejects.toMatchObject({
+      code: 'AI_BILLING_REQUIRED',
+      statusCode: 503,
+    });
+    expect(geminiCreate).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('profile fingerprint', () => {

@@ -1,3 +1,4 @@
+import type { Pool, PoolClient } from 'pg';
 import type {
   CareerIntelligencePlan,
   CareerProgressState,
@@ -6,6 +7,8 @@ import type { ReadinessEvaluationResult } from '../src/types/readiness.js';
 import type { StudentProfile } from '../src/types/studentProfile.js';
 import { getDbPool } from './db.js';
 import type { AccountStatePutPayload } from './schemas.js';
+
+const MAX_PERSISTED_PLANS = 6;
 
 export interface PersistedAccountState {
   profile: StudentProfile | null;
@@ -16,13 +19,27 @@ export interface PersistedAccountState {
   updatedAt: string | null;
 }
 
-export async function loadAccountState(
-  userId: string,
-): Promise<PersistedAccountState> {
+const EMPTY_ACCOUNT_STATE: PersistedAccountState = {
+  profile: null,
+  activeCareerId: null,
+  plans: [],
+  progressByCareerId: {},
+  readinessByCareerId: {},
+  updatedAt: null,
+};
+
+function requirePool(): Pool {
   const pool = getDbPool();
   if (!pool) {
     throw new Error('Database pool unavailable.');
   }
+  return pool;
+}
+
+export async function loadAccountState(
+  userId: string,
+): Promise<PersistedAccountState> {
+  const pool = requirePool();
 
   const [profileRes, plansRes, progressRes, readinessRes] = await Promise.all([
     pool.query<{
@@ -40,7 +57,7 @@ export async function loadAccountState(
        FROM careeros_user_plans
        WHERE user_id = $1
        ORDER BY updated_at DESC
-       LIMIT 6`,
+       LIMIT ${MAX_PERSISTED_PLANS}`,
       [userId],
     ),
     pool.query<{
@@ -97,130 +114,128 @@ export async function loadAccountState(
   };
 }
 
+async function clearUserAccountData(client: PoolClient, userId: string): Promise<void> {
+  await client.query(`DELETE FROM careeros_readiness_assessments WHERE user_id = $1`, [userId]);
+  await client.query(`DELETE FROM careeros_user_progress WHERE user_id = $1`, [userId]);
+  await client.query(`DELETE FROM careeros_user_plans WHERE user_id = $1`, [userId]);
+  await client.query(`DELETE FROM careeros_user_profiles WHERE user_id = $1`, [userId]);
+}
+
+async function upsertProfileOrCareer(
+  client: PoolClient,
+  userId: string,
+  payload: AccountStatePutPayload,
+): Promise<void> {
+  if (payload.profile) {
+    const normalizedProfile: StudentProfile = { ...payload.profile, mode: 'personal' };
+    await client.query(
+      `INSERT INTO careeros_user_profiles (user_id, profile_json, active_career_id, updated_at)
+       VALUES ($1, $2::jsonb, $3, NOW())
+       ON CONFLICT (user_id) DO UPDATE SET
+         profile_json = EXCLUDED.profile_json,
+         active_career_id = COALESCE(EXCLUDED.active_career_id, careeros_user_profiles.active_career_id),
+         updated_at = NOW()`,
+      [userId, JSON.stringify(normalizedProfile), payload.activeCareerId ?? null],
+    );
+    return;
+  }
+
+  if (payload.activeCareerId !== undefined) {
+    await client.query(
+      `UPDATE careeros_user_profiles
+       SET active_career_id = $2, updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId, payload.activeCareerId],
+    );
+  }
+}
+
+async function upsertPlans(
+  client: PoolClient,
+  userId: string,
+  plans: CareerIntelligencePlan[] | undefined,
+): Promise<void> {
+  if (!plans || plans.length === 0) return;
+  for (const plan of plans) {
+    await client.query(
+      `INSERT INTO careeros_user_plans (
+         user_id, profile_fingerprint, career_id, plan_json, updated_at
+       )
+       VALUES ($1, $2, $3, $4::jsonb, NOW())
+       ON CONFLICT (user_id, profile_fingerprint, career_id) DO UPDATE SET
+         plan_json = EXCLUDED.plan_json,
+         updated_at = NOW()`,
+      [userId, plan.profileFingerprint, plan.selectedCareerId, JSON.stringify(plan)],
+    );
+  }
+}
+
+async function upsertProgressEntries(
+  client: PoolClient,
+  userId: string,
+  progressByCareerId: Record<string, CareerProgressState> | undefined,
+): Promise<void> {
+  if (!progressByCareerId) return;
+  for (const [careerId, entry] of Object.entries(progressByCareerId)) {
+    await client.query(
+      `INSERT INTO careeros_user_progress (
+         user_id, career_id, completed_milestone_ids, resource_statuses, updated_at
+       )
+       VALUES ($1, $2, $3::jsonb, $4::jsonb, NOW())
+       ON CONFLICT (user_id, career_id) DO UPDATE SET
+         completed_milestone_ids = EXCLUDED.completed_milestone_ids,
+         resource_statuses = EXCLUDED.resource_statuses,
+         updated_at = NOW()`,
+      [
+        userId,
+        careerId,
+        JSON.stringify(entry.completedMilestoneIds),
+        JSON.stringify(entry.resourceStatuses),
+      ],
+    );
+  }
+}
+
+async function upsertReadinessEntries(
+  client: PoolClient,
+  userId: string,
+  readinessByCareerId: Record<string, ReadinessEvaluationResult> | undefined,
+): Promise<void> {
+  if (!readinessByCareerId) return;
+  for (const [careerId, result] of Object.entries(readinessByCareerId)) {
+    await client.query(
+      `INSERT INTO careeros_readiness_assessments (
+         user_id, career_id, result_json, updated_at
+       )
+       VALUES ($1, $2, $3::jsonb, NOW())
+       ON CONFLICT (user_id, career_id) DO UPDATE SET
+         result_json = EXCLUDED.result_json,
+         updated_at = NOW()`,
+      [userId, careerId, JSON.stringify(result)],
+    );
+  }
+}
+
 export async function saveAccountState(
   userId: string,
   payload: AccountStatePutPayload,
 ): Promise<PersistedAccountState> {
-  const pool = getDbPool();
-  if (!pool) {
-    throw new Error('Database pool unavailable.');
-  }
-
+  const pool = requirePool();
   const client = await pool.connect();
 
   try {
     await client.query('BEGIN');
 
     if (payload.clearProfile) {
-      await client.query(
-        `DELETE FROM careeros_readiness_assessments WHERE user_id = $1`,
-        [userId],
-      );
-      await client.query(
-        `DELETE FROM careeros_user_progress WHERE user_id = $1`,
-        [userId],
-      );
-      await client.query(
-        `DELETE FROM careeros_user_plans WHERE user_id = $1`,
-        [userId],
-      );
-      await client.query(
-        `DELETE FROM careeros_user_profiles WHERE user_id = $1`,
-        [userId],
-      );
+      await clearUserAccountData(client, userId);
       await client.query('COMMIT');
-      return {
-        profile: null,
-        activeCareerId: null,
-        plans: [],
-        progressByCareerId: {},
-        readinessByCareerId: {},
-        updatedAt: null,
-      };
+      return { ...EMPTY_ACCOUNT_STATE };
     }
 
-    if (payload.profile) {
-      const normalizedProfile: StudentProfile = {
-        ...payload.profile,
-        mode: 'personal',
-      };
-      await client.query(
-        `INSERT INTO careeros_user_profiles (user_id, profile_json, active_career_id, updated_at)
-         VALUES ($1, $2::jsonb, $3, NOW())
-         ON CONFLICT (user_id) DO UPDATE SET
-           profile_json = EXCLUDED.profile_json,
-           active_career_id = COALESCE(EXCLUDED.active_career_id, careeros_user_profiles.active_career_id),
-           updated_at = NOW()`,
-        [
-          userId,
-          JSON.stringify(normalizedProfile),
-          payload.activeCareerId ?? null,
-        ],
-      );
-    } else if (payload.activeCareerId !== undefined) {
-      await client.query(
-        `UPDATE careeros_user_profiles
-         SET active_career_id = $2, updated_at = NOW()
-         WHERE user_id = $1`,
-        [userId, payload.activeCareerId],
-      );
-    }
-
-    if (payload.plans && payload.plans.length > 0) {
-      for (const plan of payload.plans) {
-        await client.query(
-          `INSERT INTO careeros_user_plans (
-             user_id, profile_fingerprint, career_id, plan_json, updated_at
-           )
-           VALUES ($1, $2, $3, $4::jsonb, NOW())
-           ON CONFLICT (user_id, profile_fingerprint, career_id) DO UPDATE SET
-             plan_json = EXCLUDED.plan_json,
-             updated_at = NOW()`,
-          [
-            userId,
-            plan.profileFingerprint,
-            plan.selectedCareerId,
-            JSON.stringify(plan),
-          ],
-        );
-      }
-    }
-
-    if (payload.progressByCareerId) {
-      for (const [careerId, entry] of Object.entries(payload.progressByCareerId)) {
-        await client.query(
-          `INSERT INTO careeros_user_progress (
-             user_id, career_id, completed_milestone_ids, resource_statuses, updated_at
-           )
-           VALUES ($1, $2, $3::jsonb, $4::jsonb, NOW())
-           ON CONFLICT (user_id, career_id) DO UPDATE SET
-             completed_milestone_ids = EXCLUDED.completed_milestone_ids,
-             resource_statuses = EXCLUDED.resource_statuses,
-             updated_at = NOW()`,
-          [
-            userId,
-            careerId,
-            JSON.stringify(entry.completedMilestoneIds),
-            JSON.stringify(entry.resourceStatuses),
-          ],
-        );
-      }
-    }
-
-    if (payload.readinessByCareerId) {
-      for (const [careerId, result] of Object.entries(payload.readinessByCareerId)) {
-        await client.query(
-          `INSERT INTO careeros_readiness_assessments (
-             user_id, career_id, result_json, updated_at
-           )
-           VALUES ($1, $2, $3::jsonb, NOW())
-           ON CONFLICT (user_id, career_id) DO UPDATE SET
-             result_json = EXCLUDED.result_json,
-             updated_at = NOW()`,
-          [userId, careerId, JSON.stringify(result)],
-        );
-      }
-    }
+    await upsertProfileOrCareer(client, userId, payload);
+    await upsertPlans(client, userId, payload.plans);
+    await upsertProgressEntries(client, userId, payload.progressByCareerId);
+    await upsertReadinessEntries(client, userId, payload.readinessByCareerId);
 
     await client.query('COMMIT');
   } catch (error) {

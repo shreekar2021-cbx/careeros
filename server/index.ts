@@ -21,7 +21,10 @@ import { loadLocalEnvFile } from './env.js';
 
 loadLocalEnvFile();
 
-const PORT = Number(process.env.PORT) || 8080;
+const DEFAULT_SERVER_PORT = 8080;
+const STATIC_ASSET_MAX_AGE_SECONDS = 86_400;
+const IMMUTABLE_ASSET_MAX_AGE_SECONDS = 31_536_000;
+const PORT = Number(process.env.PORT) || DEFAULT_SERVER_PORT;
 const DIST_DIR = resolve(process.cwd(), 'dist');
 
 const MIME_TYPES: Record<string, string> = {
@@ -83,7 +86,7 @@ async function readNodeBodyBuffer(req: IncomingMessage, maxBytes: number): Promi
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk as Buffer;
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += bytes.byteLength;
     if (size > maxBytes) {
       req.resume();
@@ -236,11 +239,11 @@ async function serveStaticFile(
       res.statusCode = 200;
       res.setHeader('Content-Type', MIME_TYPES[ext] ?? 'application/octet-stream');
       if (pathname.startsWith('/assets/')) {
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('Cache-Control', `public, max-age=${IMMUTABLE_ASSET_MAX_AGE_SECONDS}, immutable`);
       } else if (ext === '.html') {
         res.setHeader('Cache-Control', 'no-cache');
       } else {
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Cache-Control', `public, max-age=${STATIC_ASSET_MAX_AGE_SECONDS}`);
       }
       res.end(content);
       return;

@@ -1,6 +1,14 @@
-import { isIP } from 'node:net';
 import { z } from 'zod';
 import { CAREER_TITLE_MAX_LENGTH, CAREER_TITLE_MIN_LENGTH } from '../src/types/careerIntelligence.js';
+import {
+  MAX_DISCOVERY_URL_LENGTH,
+  MAX_RESOURCE_URL_LENGTH,
+  getFreeResourceHost,
+  getPublicHttpsHost,
+  isAllowedFreeResourceUrl,
+} from './urlPolicy.js';
+
+export { isAllowedFreeResourceUrl };
 
 export const StudentProfileInputSchema = z.object({
   id: z.string().trim().min(1).max(80),
@@ -75,7 +83,11 @@ export const StudentProfileInputSchema = z.object({
   updatedAt: z.string().max(64),
 });
 
-const careerTitleSchema = z.string().trim().min(CAREER_TITLE_MIN_LENGTH).max(CAREER_TITLE_MAX_LENGTH);
+const careerTitleSchema = z
+  .string()
+  .trim()
+  .min(CAREER_TITLE_MIN_LENGTH)
+  .max(CAREER_TITLE_MAX_LENGTH);
 
 export const CareerRecommendationSchema = z.object({
   id: z.string().trim().min(1).max(80),
@@ -87,8 +99,13 @@ export const CareerRecommendationSchema = z.object({
   outlookSummary: z.string().trim().min(10).max(800),
 });
 
-const CareerRecommendationListSchema = z.array(CareerRecommendationSchema).length(3)
-  .refine((recommendations) => new Set(recommendations.map(({ id }) => id)).size === recommendations.length);
+const CareerRecommendationListSchema = z
+  .array(CareerRecommendationSchema)
+  .length(3)
+  .refine(
+    (recommendations) =>
+      new Set(recommendations.map(({ id }) => id)).size === recommendations.length,
+  );
 
 export const IntelligenceRequestSchema = z.object({
   profile: StudentProfileInputSchema,
@@ -97,116 +114,6 @@ export const IntelligenceRequestSchema = z.object({
   existingRecommendations: CareerRecommendationListSchema.optional(),
 });
 
-const BLOCKED_URL_HOSTS = new Set([
-  'example.com',
-  'www.example.com',
-  'localhost',
-  '127.0.0.1',
-  'placeholder.com',
-]);
-
-const KNOWN_PAID_OR_PAYWALLED_HOSTS = new Set([
-  'udemy.com',
-  'www.udemy.com',
-  'coursera.org',
-  'www.coursera.org',
-  'edx.org',
-  'www.edx.org',
-  'pluralsight.com',
-  'www.pluralsight.com',
-  'educative.io',
-  'www.educative.io',
-  'codecademy.com',
-  'www.codecademy.com',
-  'datacamp.com',
-  'www.datacamp.com',
-  'brilliant.org',
-  'www.brilliant.org',
-  'skillshare.com',
-  'www.skillshare.com',
-  'masterclass.com',
-  'www.masterclass.com',
-  'linkedin.com',
-  'www.linkedin.com',
-]);
-
-const VERIFIED_FREE_HOSTS = new Set([
-  'ocw.mit.edu',
-  'missing.csail.mit.edu',
-  'pdos.csail.mit.edu',
-  'cs50.harvard.edu',
-  'pll.harvard.edu',
-  'oyc.yale.edu',
-  'see.stanford.edu',
-  'web.stanford.edu',
-  'freecodecamp.org',
-  'www.freecodecamp.org',
-  'khanacademy.org',
-  'www.khanacademy.org',
-  'developer.mozilla.org',
-  'web.dev',
-  'typescriptlang.org',
-  'www.typescriptlang.org',
-  'kaggle.com',
-  'www.kaggle.com',
-  'huggingface.co',
-  'openstax.org',
-  'nptel.ac.in',
-  'archive.nptel.ac.in',
-  'swayam.gov.in',
-  'fullstackopen.com',
-  'pubmed.ncbi.nlm.nih.gov',
-  'archive.cdc.gov',
-  'www.cdc.gov',
-  'postgresql.org',
-  'www.postgresql.org',
-  'docs.python.org',
-  'react.dev',
-  'pytorch.org',
-  'docs.pytorch.org',
-  'tensorflow.org',
-  'www.tensorflow.org',
-  'scikit-learn.org',
-  'learn.microsoft.com',
-  'theodinproject.com',
-  'www.theodinproject.com',
-  'roadmap.sh',
-  'pages.stern.nyu.edu',
-  'corporatefinanceinstitute.com',
-  'law.cornell.edu',
-  'www.law.cornell.edu',
-]);
-
-function getPublicHttpsHost(value: string): string | null {
-  try {
-    const parsed = new URL(value);
-    const host = parsed.hostname;
-    if (
-      parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port ||
-      !host.includes('.') || isIP(host) ||
-      /\.(?:localhost|local|internal|lan|home\.arpa|invalid|test|example|onion|alt)$/.test(host) ||
-      host.endsWith('.') || BLOCKED_URL_HOSTS.has(host)
-    ) return null;
-    return host;
-  } catch {
-    return null;
-  }
-}
-
-function getFreeResourceHost(value: string): string | null {
-  const host = getPublicHttpsHost(value);
-  if (!host) return null;
-  for (const paidHost of KNOWN_PAID_OR_PAYWALLED_HOSTS) {
-    if (host === paidHost || host.endsWith(`.${paidHost}`)) return null;
-  }
-  return host;
-}
-
-export function isAllowedFreeResourceUrl(value: string, groundedUrls?: Set<string>): boolean {
-  const host = getFreeResourceHost(value);
-  return host !== null && (VERIFIED_FREE_HOSTS.has(host) || groundedUrls?.has(value) === true);
-}
-
 export const LearningResourceSchema = z.object({
   id: z.string().trim().min(1).max(80),
   title: z.string().trim().min(3).max(160),
@@ -214,7 +121,7 @@ export const LearningResourceSchema = z.object({
   url: z
     .string()
     .trim()
-    .max(2048)
+    .max(MAX_RESOURCE_URL_LENGTH)
     .refine(
       (value) => getFreeResourceHost(value) !== null,
       'Resource URL must be an external non-paywalled HTTPS URL.',
@@ -264,6 +171,13 @@ export const CareerProgressEntrySchema = z.object({
   ),
 });
 
+const ReadinessBandSchema = z.enum([
+  'Early Foundation',
+  'Building Momentum',
+  'Internship Ready',
+  'Entry-Role Competitive',
+]);
+
 const ReadinessQuestionSchema = z.object({
   id: z.string().trim().min(1).max(80),
   prompt: z.string().trim().min(8).max(900),
@@ -273,17 +187,17 @@ const ReadinessQuestionSchema = z.object({
 
 export const ReadinessQuizModelOutputSchema = z.object({
   instructions: z.string().trim().min(8).max(900),
-  questions: z.array(ReadinessQuestionSchema).min(4).max(6)
-    .refine((questions) => new Set(questions.map(({ id }) => id)).size === questions.length),
+  questions: z
+    .array(ReadinessQuestionSchema)
+    .min(4)
+    .max(6)
+    .refine(
+      (questions) => new Set(questions.map(({ id }) => id)).size === questions.length,
+    ),
 });
 
 export const ReadinessEvaluationModelOutputSchema = z.object({
-  readinessBand: z.enum([
-    'Early Foundation',
-    'Building Momentum',
-    'Internship Ready',
-    'Entry-Role Competitive',
-  ]),
+  readinessBand: ReadinessBandSchema,
   summary: z.string().trim().min(15).max(1200),
   verifiedStrengths: z.array(z.string().trim().min(3).max(500)).min(2).max(6),
   skillGaps: z.array(z.string().trim().min(3).max(500)).min(2).max(6),
@@ -303,7 +217,11 @@ export const ReadinessEvaluationModelOutputSchema = z.object({
 export const DiscoveryPlatformSchema = z.object({
   id: z.string().trim().min(1).max(80),
   name: z.string().trim().min(2).max(100),
-  url: z.string().trim().max(300).refine((value) => getPublicHttpsHost(value) !== null),
+  url: z
+    .string()
+    .trim()
+    .max(MAX_DISCOVERY_URL_LENGTH)
+    .refine((value) => getPublicHttpsHost(value) !== null),
   focus: z.string().trim().min(4).max(180),
   howToUse: z.string().trim().min(8).max(300),
 });
@@ -315,12 +233,7 @@ const PersistedReadinessResultSchema = z.object({
   source: z.enum(['groq', 'gemini', 'sample-fallback']),
   modelUsed: z.string().max(120).optional(),
   evaluatedAt: z.string().max(64),
-  readinessBand: z.enum([
-    'Early Foundation',
-    'Building Momentum',
-    'Internship Ready',
-    'Entry-Role Competitive',
-  ]),
+  readinessBand: ReadinessBandSchema,
   summary: z.string().trim().min(10).max(1200),
   verifiedStrengths: z.array(z.string().trim().min(2).max(500)).max(8),
   skillGaps: z.array(z.string().trim().min(2).max(500)).max(8),

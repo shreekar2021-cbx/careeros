@@ -31,6 +31,9 @@ export const SECURITY_HEADERS = {
 
 const MAX_CONCURRENT_GENERATIONS = 8;
 const GENERATION_TIMEOUT_MS = 38_000;
+const RETRY_AFTER_BUSY_SECONDS = '5';
+const CLIENT_CLOSED_REQUEST_STATUS = 499;
+const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 let activeGenerations = 0;
 
 export function jsonResponse(status: number, body: unknown, extraHeaders?: Record<string, string>): Response {
@@ -124,6 +127,13 @@ export async function handleHealthWebRequest(): Promise<Response> {
   });
 }
 
+function withSecurityResponseHeaders(response: Response): Response {
+  const headers = new Headers(response.headers);
+  for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
+  headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, { status: response.status, headers });
+}
+
 export async function handleAuthWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
   loadLocalEnvFile();
   const auth = getAuthInstance();
@@ -137,7 +147,7 @@ export async function handleAuthWebRequest(req: Request, fallbackIp = 'unknown')
 
   try {
     let request = req;
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+    if (!SAFE_HTTP_METHODS.has(req.method)) {
       if (invalidMutationOrigin(req)) {
         return jsonResponse(403, { error: 'Untrusted request origin.', code: 'INVALID_ORIGIN' });
       }
@@ -150,11 +160,7 @@ export async function handleAuthWebRequest(req: Request, fallbackIp = 'unknown')
     }
 
     if (process.env.VERCEL !== '1') await ensureAuthAndAppSchema();
-    const response = await auth.handler(request);
-    const headers = new Headers(response.headers);
-    for (const [key, value] of Object.entries(SECURITY_HEADERS)) headers.set(key, value);
-    headers.set('Cache-Control', 'no-store');
-    return new Response(response.body, { status: response.status, headers });
+    return withSecurityResponseHeaders(await auth.handler(request));
   } catch (error) {
     if (error instanceof AiServiceError) return asErrorResponse(error);
     console.error('[CareerOS Auth] Could not complete the authentication request.');
@@ -163,6 +169,24 @@ export async function handleAuthWebRequest(req: Request, fallbackIp = 'unknown')
       code: 'AUTH_SERVICE_ERROR',
     });
   }
+}
+
+function mapAiRequestError(error: unknown, clientAborted: boolean, timedOut: boolean): Response {
+  if (clientAborted) {
+    return jsonResponse(CLIENT_CLOSED_REQUEST_STATUS, { error: 'Request cancelled.', code: 'REQUEST_ABORTED' });
+  }
+  if (timedOut) {
+    return jsonResponse(504, {
+      error: 'The AI service took too long to respond. Please retry shortly.',
+      code: 'AI_TIMEOUT',
+    });
+  }
+  if (error instanceof AiServiceError) return asErrorResponse(error);
+  console.error('[CareerOS AI] Could not complete the generation request.');
+  return jsonResponse(500, {
+    error: 'Unexpected server error while generating career guidance.',
+    code: 'INTERNAL_ERROR',
+  });
 }
 
 async function handleAiWebRequest<T>(
@@ -179,7 +203,7 @@ async function handleAiWebRequest<T>(
     return jsonResponse(503, {
       error: 'The AI service is temporarily busy. Please retry shortly.',
       code: 'SERVER_BUSY',
-    }, { 'Retry-After': '5' });
+    }, { 'Retry-After': RETRY_AFTER_BUSY_SECONDS });
   }
 
   const deadline = AbortSignal.timeout(GENERATION_TIMEOUT_MS);
@@ -192,21 +216,7 @@ async function handleAiWebRequest<T>(
     signal.throwIfAborted();
     return jsonResponse(200, result);
   } catch (error) {
-    if (req.signal.aborted) {
-      return jsonResponse(499, { error: 'Request cancelled.', code: 'REQUEST_ABORTED' });
-    }
-    if (deadline.aborted) {
-      return jsonResponse(504, {
-        error: 'The AI service took too long to respond. Please retry shortly.',
-        code: 'AI_TIMEOUT',
-      });
-    }
-    if (error instanceof AiServiceError) return asErrorResponse(error);
-    console.error('[CareerOS AI] Could not complete the generation request.');
-    return jsonResponse(500, {
-      error: 'Unexpected server error while generating career guidance.',
-      code: 'INTERNAL_ERROR',
-    });
+    return mapAiRequestError(error, req.signal.aborted, deadline.aborted);
   } finally {
     activeGenerations -= 1;
   }
