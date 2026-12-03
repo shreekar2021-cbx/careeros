@@ -4,15 +4,29 @@ const FNV_32_OFFSET_BASIS = 2166136261;
 const FNV_32_PRIME = 16777619;
 
 export function computeProfileFingerprint(profile: StudentProfile): string {
-  // Persisted plans depend on this field order and hashing of UTF-16 code units.
+  const { academicDiscipline, skills, careerAspirations } = profile;
+  // Use the original onboarding and API field order even after a JSONB round trip.
   const canonical = JSON.stringify({
     educationLevel: profile.educationLevel,
     educationCustom: profile.educationCustom.trim(),
-    discipline: profile.academicDiscipline,
+    discipline: {
+      category: academicDiscipline.category,
+      label: academicDiscipline.label,
+      customInput: academicDiscipline.customInput,
+    },
     stage: profile.academicStage,
     interests: [...profile.interests.selected, ...profile.interests.custom],
-    skills: profile.skills,
-    aspirations: profile.careerAspirations,
+    skills: {
+      isBeginner: skills.isBeginner,
+      selected: skills.selected,
+      description: skills.description,
+    },
+    aspirations: {
+      clarity: careerAspirations.clarity,
+      targetRole: careerAspirations.targetRole,
+      candidateIdeas: careerAspirations.candidateIdeas,
+      explorationFocus: careerAspirations.explorationFocus,
+    },
     learningTime: profile.learningTime,
     priorities: [
       ...profile.careerPriorities.selected,

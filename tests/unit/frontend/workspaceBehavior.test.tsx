@@ -6,6 +6,7 @@ import { clearAccountStores, hydrateAccountStores } from '../../../src/services/
 import { setActiveRegisteredUser } from '../../../src/storage/accountScope';
 import { loadPersonalCacheForSync } from '../../../src/storage/careerIntelligenceStorage';
 import { activatePersonalSession } from '../../../src/storage/profileStorage';
+import { profileFromJsonb } from '../../fixtures/serverFixtures';
 import { personalProfile, planFor } from './fixtures';
 
 const alice = { id: 'hook-alice', name: 'Alice', email: 'alice@example.test' };
@@ -109,6 +110,38 @@ test.each([
 
 const milestoneId = plan.roadmap[0].id;
 const resourceId = plan.firstLearningResource.id;
+
+test('rehydrates a legacy Registered plan and syncs progress under its original key after a JSONB read', async () => {
+  const originalFingerprint = '1lj9jrn';
+  const legacyPlan = { ...plan, profileFingerprint: originalFingerprint };
+  const key = `${originalFingerprint}:${legacyPlan.selectedCareerId}`;
+  const originalProgress = { completedMilestoneIds: [milestoneId], resourceStatuses: {} };
+  const state = {
+    profile: profileFromJsonb(profile),
+    plans: [legacyPlan],
+    activeCareerId: legacyPlan.selectedCareerId,
+    progressByCareerId: { [key]: originalProgress },
+    readinessByCareerId: {},
+    updatedAt: profile.updatedAt,
+  };
+  hydrateAccountStores(alice.id, state);
+  const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useActiveCareerIntelligence);
+
+  await waitFor(() => expect(result.current.plan).toEqual(legacyPlan));
+  expect(result.current.progress).toEqual(originalProgress);
+  expect(fetch).not.toHaveBeenCalled();
+
+  act(() => result.current.updateResourceStatus(resourceId, 'completed'));
+  const updatedProgress = { ...originalProgress, resourceStatuses: { [resourceId]: 'completed' } };
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('/api/account/state', expect.objectContaining({
+    method: 'PUT',
+    body: JSON.stringify({ progressByCareerId: { [key]: updatedProgress } }),
+  }));
+  expect(loadPersonalCacheForSync(`account.${alice.id}`).progressByCareerId).toEqual({ [key]: updatedProgress });
+  expect(loadPersonalCacheForSync(`account.${bob.id}`).progressByCareerId).toEqual({});
+});
 
 test('blocks both progress mutations while the loaded plan belongs to another account', async () => {
   const fetch = vi.fn();

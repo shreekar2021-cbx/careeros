@@ -29,6 +29,24 @@ export const fixtureProfile: StudentProfile = {
   updatedAt: fixtureTimestamp,
 };
 
+export function profileFromJsonb(profile: StudentProfile): StudentProfile {
+  const { academicDiscipline, skills } = profile;
+  return {
+    ...profile,
+    // PostgreSQL JSONB returns these keys in a different order than Zod and onboarding.
+    academicDiscipline: {
+      label: academicDiscipline.label,
+      category: academicDiscipline.category,
+      customInput: academicDiscipline.customInput,
+    },
+    skills: {
+      selected: skills.selected,
+      isBeginner: skills.isBeginner,
+      description: skills.description,
+    },
+  };
+}
+
 const role = {
   id: 'data-analyst',
   title: 'Data Analyst',

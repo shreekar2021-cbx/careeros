@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getDemoProfileById } from '../../../src/data/demoProfiles';
 import { generateDemoReadinessQuiz, evaluateDemoReadiness } from '../../../src/data/demoReadinessSamples';
+import { profileFromJsonb } from '../../fixtures/serverFixtures';
 import { personalProfile, planFor } from './fixtures';
 
 const profile = personalProfile();
@@ -35,6 +36,7 @@ describe('career guidance request lifecycle', () => {
   ])('loads a pre-refactor plan from the $scope cache without fetching', async ({ scope, user }) => {
     const client = await import('../../../src/services/careerIntelligenceClient');
     const accounts = await import('../../../src/storage/accountScope');
+    const storage = await import('../../../src/storage/careerIntelligenceStorage');
     accounts.setActiveRegisteredUser(user);
 
     const fingerprint = '1lj9jrn';
@@ -43,6 +45,10 @@ describe('career guidance request lifecycle', () => {
       fingerprint,
       plansByCareerId: { [cachedPlan.selectedCareerId]: cachedPlan },
     }));
+    const progress = { completedMilestoneIds: [cachedPlan.roadmap[0].id], resourceStatuses: {} };
+    localStorage.setItem(`careeros.v1.progress.${scope}`, JSON.stringify({
+      byCareerId: { [`${fingerprint}:${cachedPlan.selectedCareerId}`]: progress },
+    }));
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
 
@@ -50,6 +56,10 @@ describe('career guidance request lifecycle', () => {
       plan: cachedPlan,
       fromCache: true,
     });
+    const restored = await client.resolveCareerIntelligence('personal', profileFromJsonb(profile));
+    expect(restored).toMatchObject({ plan: cachedPlan, fromCache: true });
+    expect(storage.loadCareerProgress('personal', profile.id, fingerprint, cachedPlan.selectedCareerId))
+      .toEqual(progress);
     expect(fetch).not.toHaveBeenCalled();
   });
 

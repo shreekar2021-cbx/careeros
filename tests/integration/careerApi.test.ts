@@ -173,6 +173,21 @@ describe('production API entrypoints with mocked providers', () => {
     expect(mockedFetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { path: '/api/career/intelligence', handler: careerHandler, body: { profile: fixtureProfile } },
+    { path: '/api/career/readiness', handler: readinessHandler, body: generateReadinessPayload },
+  ])('returns a retry message for $path when Groq is the only provider and rate-limits a request', async ({ path, handler, body }) => {
+    mockedFetch.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    const POST = await handler();
+    const response = await POST(request(path, body));
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual({
+      code: 'AI_RATE_LIMITED',
+      error: 'Groq rate limit reached. Please retry in a few seconds.',
+    });
+    expect(mockedFetch).toHaveBeenCalledTimes(1);
+  });
+
   it('aborts a pending provider call when the generation time budget expires', async () => {
     vi.useFakeTimers();
     const deadline = vi.spyOn(AbortSignal, 'timeout').mockImplementationOnce((duration) => {

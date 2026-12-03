@@ -6,7 +6,7 @@ test(`Registered profile and milestone persist across browser contexts (${realAu
   const authNavigationTimeout = realAuth ? 20_000 : 5_000;
   if (realAuth) test.setTimeout(55_000);
   const account = realAuth ? 'real' : mockAccountApi();
-  await installApiFixtures(context, { account });
+  const { planRequests: initialPlanRequests } = await installApiFixtures(context, { account });
   await page.goto('/onboarding');
   await completeOnboarding(page);
   await expect(page.getByRole('tab', { name: /AI Systems Engineer/ })).toHaveAttribute('aria-selected', 'true');
@@ -32,6 +32,7 @@ test(`Registered profile and milestone persist across browser contexts (${realAu
   await page.getByRole('button', { name: 'Mark milestone complete' }).first().click();
   expect((await saved).ok()).toBe(true);
   await expect(page.getByText(/1 of \d+ milestones completed/)).toBeVisible();
+  expect(initialPlanRequests).toHaveLength(1);
   await page.getByRole('main').getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByText('Guest Mode · Local Progress')).toBeVisible();
   await expect(page.getByText(/0 of \d+ milestones completed/)).toBeVisible();

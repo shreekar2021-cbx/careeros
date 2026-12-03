@@ -6,6 +6,7 @@ import { computeClientProfileFingerprint } from '../../src/storage/careerIntelli
 import type { CareerIntelligencePlan, CareerRecommendation } from '../../src/types/careerIntelligence';
 import type { ReadinessAnswerSubmission } from '../../src/types/readiness';
 import type { StudentProfile } from '../../src/types/studentProfile';
+import { profileFromJsonb } from '../fixtures/serverFixtures';
 
 const fixtureTime = '2026-01-01T00:00:00.000Z';
 const user = { id: 'browser-fixture-account', name: 'CareerOS QA', email: 'qa@example.test' };
@@ -73,7 +74,7 @@ export function mockAccountApi() {
       const plans = new Map(state.plans.map((plan) => [plan.selectedCareerId, plan]));
       for (const plan of patch.plans ?? []) plans.set(plan.selectedCareerId, plan);
       state = {
-        profile: patch.profile ?? state.profile,
+        profile: patch.profile ? profileFromJsonb(patch.profile) : state.profile,
         activeCareerId: patch.activeCareerId ?? state.activeCareerId,
         plans: [...plans.values()],
         progressByCareerId: { ...state.progressByCareerId, ...patch.progressByCareerId },
