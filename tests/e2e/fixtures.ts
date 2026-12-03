@@ -87,7 +87,11 @@ export function mockAccountApi() {
 
 export async function installApiFixtures(
   context: BrowserContext,
-  options: { failFirstPlan?: boolean; account?: ReturnType<typeof mockAccountApi> | 'real' } = {},
+  options: {
+    failFirstPlan?: boolean;
+    account?: ReturnType<typeof mockAccountApi> | 'real';
+    beforePlanResponse?: (request: AIRequest) => Promise<void>;
+  } = {},
 ) {
   const planRequests: AIRequest[] = [];
   const readinessRequests: AIRequest[] = [];
@@ -105,6 +109,7 @@ export async function installApiFixtures(
       if (options.failFirstPlan && planRequests.length === 1) {
         return route.fulfill({ status: 503, json: { error: 'Career guidance is temporarily unavailable.' } });
       }
+      if (options.beforePlanResponse) await options.beforePlanResponse(payload);
       return route.fulfill({ json: careerFixture(payload) });
     }
     if (pathname === '/api/career/readiness') {

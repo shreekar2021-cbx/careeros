@@ -64,6 +64,90 @@ test('Guest answers drive recommendations, career switching, roadmap and learnin
   await expect(page.getByRole('heading', { name: 'Review your profile before continuing.' })).toBeVisible();
 });
 
+test('Dashboard career tabs support keyboard selection, panels and persistence', async ({ context, page }) => {
+  let releaseSelection!: () => void;
+  const holdSelection = new Promise<void>((resolve) => { releaseSelection = resolve; });
+  const { planRequests } = await installApiFixtures(context, {
+    async beforePlanResponse({ preferredCareerId }) {
+      if (preferredCareerId === 'distributed-backend-engineer') await holdSelection;
+    },
+  });
+  const engineering = getDemoProfileById('demo-engineering');
+  if (!engineering) throw new Error('Engineering fixture is missing.');
+  await page.addInitScript((profile) => {
+    localStorage.setItem('careeros.v1.personal.completed', JSON.stringify(profile));
+  }, { ...engineering.profile, mode: 'personal' });
+  await page.goto('/dashboard');
+
+  const selector = page.getByRole('tablist', { name: 'Career recommendations' });
+  const primary = selector.getByRole('tab', { name: /AI Systems Engineer/ });
+  const alternate = selector.getByRole('tab', { name: /Distributed Backend Engineer/ });
+  const design = selector.getByRole('tab', { name: /Product & Design Systems Engineer/ });
+  await expect(primary).toHaveAttribute('aria-selected', 'true');
+
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+  const beforeSelector = page.getByRole('navigation', { name: 'CareerOS Workspace' })
+    .getByRole('link', { name: 'My Profile' });
+  for (let step = 0; step < 10 && !(await beforeSelector.evaluate((link) => link === document.activeElement)); step++) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(beforeSelector).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(primary).toBeFocused();
+
+  await page.keyboard.press('ArrowLeft');
+  await expect(design).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(primary).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(alternate).toBeFocused();
+  await expect(primary).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: /AI Systems Engineer/ })).toBeVisible();
+  expect(planRequests).toHaveLength(1);
+
+  const tabLinks = await selector.getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => {
+    const panelId = tab.getAttribute('aria-controls');
+    const panel = panelId ? document.getElementById(panelId) : null;
+    return Boolean(tab.id && panel?.getAttribute('role') === 'tabpanel' && panel.getAttribute('aria-labelledby') === tab.id);
+  }));
+  expect(tabLinks).toEqual([true, true, true]);
+  await expect(page.getByRole('tabpanel')).toHaveCount(1);
+
+  try {
+    await page.keyboard.press('Enter');
+    await expect(alternate).toHaveAttribute('aria-disabled', 'true');
+    await expect(alternate).toBeFocused();
+    await expect(primary).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
+  } finally {
+    releaseSelection();
+  }
+
+  await expect(alternate).toHaveAttribute('aria-selected', 'true');
+  await expect(alternate).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(primary).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('tabpanel', { name: /Distributed Backend Engineer/ })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(alternate).toBeFocused();
+
+  await page.keyboard.press('ArrowRight');
+  await expect(design).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(design).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tabpanel', { name: /Product & Design Systems Engineer/ })).toBeVisible();
+  expect(planRequests.slice(1).map((request) => request.preferredCareerId))
+    .toEqual(['distributed-backend-engineer', 'design-systems-product-engineer']);
+
+  await page.reload();
+  await expect(design).toHaveAttribute('aria-selected', 'true');
+  expect(planRequests).toHaveLength(3);
+});
+
 test('Demo stays usable with all API requests blocked', async ({ context, page }) => {
   const careerCalls: string[] = [];
   await context.route('**/api/**', async (route) => {

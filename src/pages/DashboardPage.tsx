@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRightIcon } from '../components/BrandMark';
 import { WorkspaceShell } from '../components/workspace/WorkspaceShell';
@@ -18,6 +18,9 @@ export function DashboardPage() {
     updateResourceStatus,
     switchToPersonal,
   } = useActiveCareerIntelligence();
+
+  const careerSelectorId = useId();
+  const [focusedCareerId, setFocusedCareerId] = useState<string | null>(null);
 
   useEffect(() => {
     document.title =
@@ -56,6 +59,13 @@ export function DashboardPage() {
       </section>
     );
   }
+
+  const tabId = (index: number) => `${careerSelectorId}-tab-${index}`;
+  const panelId = (index: number) => `${careerSelectorId}-panel-${index}`;
+  const activeCareerIndex = plan && activeCareer ? plan.recommendations.indexOf(activeCareer) : -1;
+  const tabStopCareerId = plan?.recommendations.some(({ id }) => id === focusedCareerId)
+    ? focusedCareerId
+    : activeCareer?.id;
 
   const firstResource = plan?.firstLearningResource ?? null;
   const firstResourceStatus = firstResource
@@ -132,7 +142,14 @@ export function DashboardPage() {
                 {loading && <span className="ws-updating-label">Updating roadmap…</span>}
               </div>
 
-              <div className="career-selector-grid" role="tablist" aria-label="Career recommendations">
+              <div
+                className="career-selector-grid"
+                role="tablist"
+                aria-label="Career recommendations"
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setFocusedCareerId(null);
+                }}
+              >
                 {plan.recommendations.map((rec, idx) => {
                   const isSelected = rec.id === activeCareer.id;
                   return (
@@ -140,10 +157,28 @@ export function DashboardPage() {
                       key={rec.id}
                       type="button"
                       role="tab"
+                      id={tabId(idx)}
+                      aria-controls={panelId(idx)}
                       aria-selected={isSelected}
-                      disabled={loading}
+                      aria-disabled={loading || undefined}
+                      tabIndex={rec.id === tabStopCareerId ? 0 : -1}
                       className={`career-tab${isSelected ? ' career-tab--selected' : ''}`}
-                      onClick={() => selectCareer(rec.id)}
+                      onFocus={() => setFocusedCareerId(rec.id)}
+                      onKeyDown={(event) => {
+                        if (
+                          (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
+                          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+                        ) return;
+
+                        event.preventDefault();
+                        const direction = event.key === 'ArrowLeft' ? -1 : 1;
+                        const count = plan.recommendations.length;
+                        const nextIndex = (idx + direction + count) % count;
+                        event.currentTarget.ownerDocument.getElementById(tabId(nextIndex))?.focus();
+                      }}
+                      onClick={() => {
+                        if (!loading) selectCareer(rec.id);
+                      }}
                     >
                       <span className="career-tab__index">0{idx + 1}</span>
                       <span className="career-tab__title">{rec.title}</span>
@@ -153,7 +188,16 @@ export function DashboardPage() {
                 })}
               </div>
 
-              <div className="career-detail-panel">
+              {plan.recommendations.map((rec, idx) => rec.id !== activeCareer.id && (
+                <div key={rec.id} id={panelId(idx)} role="tabpanel" aria-labelledby={tabId(idx)} hidden />
+              ))}
+              <div
+                className="career-detail-panel"
+                id={panelId(activeCareerIndex)}
+                role="tabpanel"
+                aria-labelledby={tabId(activeCareerIndex)}
+                tabIndex={0}
+              >
                 <div className="career-detail-panel__header">
                   <div>
                     <p className="ws-eyebrow">Active career path</p>

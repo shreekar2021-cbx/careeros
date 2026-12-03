@@ -1632,12 +1632,12 @@ body {
     border-color 160ms var(--ease-snappy);
 }
 
-.career-tab:hover:not(:disabled) {
+.career-tab:hover:not(:disabled, [aria-disabled='true']) {
   background-color: var(--color-surface-option-hover);
   border-color: rgba(255, 255, 255, 0.30);
 }
 
-.career-tab:disabled {
+.career-tab:is(:disabled, [aria-disabled='true']) {
   opacity: 0.68;
   cursor: wait;
 }
@@ -1647,7 +1647,8 @@ body {
   border-color: rgba(255, 255, 255, 0.72);
 }
 
-.career-tab:focus-visible {
+.career-tab:focus-visible,
+.career-detail-panel:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: 2px;
 }
