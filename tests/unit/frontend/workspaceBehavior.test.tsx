@@ -142,6 +142,33 @@ test('blocks both progress mutations while the loaded plan belongs to another ac
   expect(fetch).not.toHaveBeenCalled();
 });
 
+test('blocks retained progress callbacks after switching Registered accounts', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useActiveCareerIntelligence);
+  await waitFor(() => expect(result.current.plan?.selectedCareerId).toBe(plan.selectedCareerId));
+  const { toggleMilestone, updateResourceStatus } = result.current;
+
+  await act(async () => {
+    hydrateAccountStores(bob.id, { profile, plans: [plan], activeCareerId: plan.selectedCareerId, progressByCareerId: {}, readinessByCareerId: {}, updatedAt: profile.updatedAt });
+    setActiveRegisteredUser(bob);
+  });
+  await waitFor(() => {
+    expect(result.current.session.accountUserId).toBe(bob.id);
+    expect(result.current.plan?.selectedCareerId).toBe(plan.selectedCareerId);
+  });
+
+  act(() => {
+    toggleMilestone(milestoneId);
+    updateResourceStatus(resourceId, 'completed');
+  });
+
+  expect(result.current.progress).toEqual({ completedMilestoneIds: [], resourceStatuses: {} });
+  expect(loadPersonalCacheForSync(`account.${alice.id}`).progressByCareerId).toEqual({});
+  expect(loadPersonalCacheForSync(`account.${bob.id}`).progressByCareerId).toEqual({});
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 test('blocks both progress mutations when the plan fingerprint does not match the profile', async () => {
   const stalePlan = { ...plan, profileFingerprint: 'stale-profile' };
   localStorage.setItem(`careeros.v1.intelligence.account.${alice.id}`, JSON.stringify({

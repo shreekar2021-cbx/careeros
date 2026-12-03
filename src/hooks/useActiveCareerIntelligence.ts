@@ -6,6 +6,7 @@ import {
 import { resolveCareerIntelligence } from '../services/careerIntelligenceClient';
 import {
   getActiveRegisteredUser,
+  getPersonalStorageScope,
   subscribeActiveRegisteredUser,
 } from '../storage/accountScope';
 import {
@@ -277,6 +278,10 @@ export function useActiveCareerIntelligence() {
       if (!session.profile || !plan || planOwnerKey !== currentKey) return;
       const fingerprint = computeClientProfileFingerprint(session.profile);
       if (plan.profileFingerprint !== fingerprint) return;
+      if (session.mode === 'personal') {
+        const ownerScope = session.accountUserId === null ? 'personal' : `account.${session.accountUserId}`;
+        if (getPersonalStorageScope() !== ownerScope) return;
+      }
 
       const updated = mutate(
         session.mode,
