@@ -36,6 +36,14 @@ const EMPTY_PROGRESS: CareerProgressState = {
   resourceStatuses: {},
 };
 
+interface LoadSessionOptions {
+  targetCareerId?: string;
+  targetCareerTitle?: string;
+  forceRefresh?: boolean;
+  existingPlan?: CareerIntelligencePlan | null;
+  clearStaleView?: boolean;
+}
+
 function getSessionOwnerKey(session: ActiveDashboardSession): string {
   return JSON.stringify([
     session.accessMode,
@@ -43,6 +51,68 @@ function getSessionOwnerKey(session: ActiveDashboardSession): string {
     session.profile?.id,
     session.profile && computeClientProfileFingerprint(session.profile),
   ]);
+}
+
+function isSameDashboardSession(
+  current: ActiveDashboardSession,
+  next: ActiveDashboardSession,
+): boolean {
+  return (
+    getSessionOwnerKey(current) === getSessionOwnerKey(next) &&
+    current.accountUserName === next.accountUserName &&
+    current.demoPersonaTitle === next.demoPersonaTitle &&
+    current.hasPersonalProfile === next.hasPersonalProfile &&
+    current.storageAvailable === next.storageAvailable &&
+    current.profile?.updatedAt === next.profile?.updatedAt
+  );
+}
+
+function buildPlanRequestParams(
+  currentSession: ActiveDashboardSession,
+  fingerprint: string,
+  options?: LoadSessionOptions,
+) {
+  const preferredId =
+    options?.targetCareerId ??
+    getSelectedCareerId(currentSession.mode, currentSession.profile!.id, fingerprint) ??
+    undefined;
+  const existingRecs = options?.existingPlan?.recommendations;
+  const matchedTitle =
+    options?.targetCareerTitle ?? existingRecs?.find((rec) => rec.id === preferredId)?.title;
+
+  return {
+    targetCareerId: preferredId,
+    targetCareerTitle: matchedTitle,
+    existingRecommendations: existingRecs,
+  };
+}
+
+function isSessionOwnerStillActive(currentSession: ActiveDashboardSession): boolean {
+  if (currentSession.mode !== 'personal') return true;
+  const activeUserId = getActiveRegisteredUser()?.id ?? null;
+  return currentSession.accountUserId === activeUserId;
+}
+
+function isAbortLikeError(error: unknown, signal: AbortSignal): boolean {
+  return signal.aborted || (error instanceof DOMException && error.name === 'AbortError');
+}
+
+function canMutatePlanProgress(
+  session: ActiveDashboardSession,
+  plan: CareerIntelligencePlan | null,
+  planOwnerKey: string | null,
+): plan is CareerIntelligencePlan {
+  const currentKey = getSessionOwnerKey(session);
+  if (!session.profile || !plan || planOwnerKey !== currentKey) return false;
+
+  const fingerprint = computeClientProfileFingerprint(session.profile);
+  if (plan.profileFingerprint !== fingerprint) return false;
+  if (session.mode === 'personal') {
+    const ownerScope =
+      session.accountUserId === null ? 'personal' : `account.${session.accountUserId}`;
+    if (getPersonalStorageScope() !== ownerScope) return false;
+  }
+  return true;
 }
 
 export function useActiveCareerIntelligence() {
@@ -62,19 +132,7 @@ export function useActiveCareerIntelligence() {
   useEffect(() => {
     const updateSession = () => {
       const next = loadActiveDashboardSession();
-      setSession((current) => {
-        if (
-          getSessionOwnerKey(current) === getSessionOwnerKey(next) &&
-          current.accountUserName === next.accountUserName &&
-          current.demoPersonaTitle === next.demoPersonaTitle &&
-          current.hasPersonalProfile === next.hasPersonalProfile &&
-          current.storageAvailable === next.storageAvailable &&
-          current.profile?.updatedAt === next.profile?.updatedAt
-        ) {
-          return current;
-        }
-        return next;
-      });
+      setSession((current) => (isSameDashboardSession(current, next) ? current : next));
     };
     const unsubProfile = subscribeProfileSession(updateSession);
     const unsubAccount = subscribeActiveRegisteredUser(updateSession);
@@ -84,27 +142,56 @@ export function useActiveCareerIntelligence() {
     };
   }, []);
 
-  const loadForSession = useCallback(
-    async (
+  const applyResolvedPlan = useCallback(
+    (
       currentSession: ActiveDashboardSession,
-      options?: {
-        targetCareerId?: string;
-        targetCareerTitle?: string;
-        forceRefresh?: boolean;
-        existingPlan?: CareerIntelligencePlan | null;
-        clearStaleView?: boolean;
-      },
+      ownerKey: string,
+      resolvedPlan: CareerIntelligencePlan | null,
+      resolvedError: string | null,
+      resolvedNotice: string | null,
+      shouldSync: boolean,
     ) => {
+      setPlan(resolvedPlan);
+      setPlanOwnerKey(resolvedPlan ? ownerKey : null);
+      setError(resolvedError);
+      setFallbackNotice(resolvedNotice);
+
+      if (!resolvedPlan || !currentSession.profile) {
+        setProgress(EMPTY_PROGRESS);
+        return;
+      }
+
+      setProgress(
+        loadCareerProgress(
+          currentSession.mode,
+          currentSession.profile.id,
+          resolvedPlan.profileFingerprint,
+          resolvedPlan.selectedCareerId,
+        ),
+      );
+      if (
+        shouldSync &&
+        currentSession.accountUserId &&
+        currentSession.accountUserId === getActiveRegisteredUser()?.id
+      ) {
+        void syncRegisteredAccountPatch({
+          profile: currentSession.profile,
+          activeCareerId: resolvedPlan.selectedCareerId,
+          plans: [resolvedPlan],
+        });
+      }
+    },
+    [],
+  );
+
+  const loadForSession = useCallback(
+    async (currentSession: ActiveDashboardSession, options?: LoadSessionOptions) => {
       abortRef.current?.abort();
       const ownerKey = getSessionOwnerKey(currentSession);
 
       if (!currentSession.profile) {
-        setPlan(null);
-        setPlanOwnerKey(null);
         setLoading(false);
-        setError(null);
-        setFallbackNotice(null);
-        setProgress(EMPTY_PROGRESS);
+        applyResolvedPlan(currentSession, ownerKey, null, null, null, false);
         return;
       }
 
@@ -117,73 +204,31 @@ export function useActiveCareerIntelligence() {
 
       const controller = new AbortController();
       abortRef.current = controller;
-
       setLoading(true);
       setError(null);
 
       try {
         const fingerprint = computeClientProfileFingerprint(currentSession.profile);
-        const preferredId =
-          options?.targetCareerId ??
-          getSelectedCareerId(
-            currentSession.mode,
-            currentSession.profile.id,
-            fingerprint,
-          ) ??
-          undefined;
+        const requestParams = buildPlanRequestParams(currentSession, fingerprint, options);
+        const result = await resolveCareerIntelligence(currentSession.mode, currentSession.profile, {
+          ...requestParams,
+          forceRefresh: options?.forceRefresh,
+          signal: controller.signal,
+        });
 
-        const existingRecs = options?.existingPlan?.recommendations;
-        const matchedTitle =
-          options?.targetCareerTitle ??
-          existingRecs?.find((rec) => rec.id === preferredId)?.title;
+        if (controller.signal.aborted || !isSessionOwnerStillActive(currentSession)) return;
 
-        const result = await resolveCareerIntelligence(
-          currentSession.mode,
-          currentSession.profile,
-          {
-            targetCareerId: preferredId,
-            targetCareerTitle: matchedTitle,
-            existingRecommendations: existingRecs,
-            forceRefresh: options?.forceRefresh,
-            signal: controller.signal,
-          },
+        const shouldSync = !result.fromCache || Boolean(options?.targetCareerId);
+        applyResolvedPlan(
+          currentSession,
+          ownerKey,
+          result.plan,
+          result.error,
+          result.fallbackNotice,
+          shouldSync,
         );
-
-        const activeUserId = getActiveRegisteredUser()?.id ?? null;
-        if (
-          controller.signal.aborted ||
-          (currentSession.mode === 'personal' && currentSession.accountUserId !== activeUserId)
-        ) return;
-
-        setPlan(result.plan);
-        setPlanOwnerKey(result.plan ? ownerKey : null);
-        setError(result.error);
-        setFallbackNotice(result.fallbackNotice);
-        if (result.plan) {
-          setProgress(
-            loadCareerProgress(
-              currentSession.mode,
-              currentSession.profile.id,
-              result.plan.profileFingerprint,
-              result.plan.selectedCareerId,
-            ),
-          );
-          if (
-            currentSession.accountUserId &&
-            currentSession.accountUserId === getActiveRegisteredUser()?.id &&
-            (!result.fromCache || options?.targetCareerId)
-          ) {
-            void syncRegisteredAccountPatch({
-              profile: currentSession.profile,
-              activeCareerId: result.plan.selectedCareerId,
-              plans: [result.plan],
-            });
-          }
-        } else {
-          setProgress(EMPTY_PROGRESS);
-        }
       } catch (err) {
-        if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) return;
+        if (isAbortLikeError(err, controller.signal)) return;
         setError('Unable to load career guidance right now.');
       } finally {
         if (!controller.signal.aborted) {
@@ -191,7 +236,7 @@ export function useActiveCareerIntelligence() {
         }
       }
     },
-    [],
+    [applyResolvedPlan],
   );
 
   useEffect(() => {
@@ -274,14 +319,7 @@ export function useActiveCareerIntelligence() {
       fingerprint: string,
       careerId: string,
     ) => CareerProgressState) => {
-      const currentKey = getSessionOwnerKey(session);
-      if (!session.profile || !plan || planOwnerKey !== currentKey) return;
-      const fingerprint = computeClientProfileFingerprint(session.profile);
-      if (plan.profileFingerprint !== fingerprint) return;
-      if (session.mode === 'personal') {
-        const ownerScope = session.accountUserId === null ? 'personal' : `account.${session.accountUserId}`;
-        if (getPersonalStorageScope() !== ownerScope) return;
-      }
+      if (!canMutatePlanProgress(session, plan, planOwnerKey) || !session.profile) return;
 
       const updated = mutate(
         session.mode,
@@ -291,13 +329,8 @@ export function useActiveCareerIntelligence() {
       );
       setProgress(updated);
       if (session.accessMode === 'registered') {
-        const key = getRegisteredProgressKey(
-          plan.profileFingerprint,
-          plan.selectedCareerId,
-        );
-        void syncRegisteredAccountPatch({
-          progressByCareerId: { [key]: updated },
-        });
+        const key = getRegisteredProgressKey(plan.profileFingerprint, plan.selectedCareerId);
+        void syncRegisteredAccountPatch({ progressByCareerId: { [key]: updated } });
       }
     },
     [plan, planOwnerKey, session],

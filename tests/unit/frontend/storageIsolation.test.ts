@@ -287,4 +287,30 @@ describe('career and readiness progress', () => {
     expect(fetch).toHaveBeenCalledWith('/api/account/state', expect.objectContaining({ method: 'PUT', credentials: 'same-origin' }));
     expect(await sync.fetchAuthenticatedAccountState()).toBeNull();
   });
+
+  test('ignores malformed cached plan, progress, and readiness envelopes in localStorage', () => {
+    localStorage.setItem('careeros.v1.intelligence.personal', JSON.stringify({
+      fingerprint,
+      plansByCareerId: { bad: { schemaVersion: 2 }, [selectedCareerId]: plan },
+    }));
+    localStorage.setItem('careeros.v1.progress.personal', JSON.stringify({
+      byCareerId: {
+        [`${fingerprint}:${selectedCareerId}`]: {
+          completedMilestoneIds: ['m1', 99],
+          resourceStatuses: { r1: 'completed', r2: 'bogus' },
+        },
+      },
+    }));
+    localStorage.setItem('careeros.v1.readiness.personal', JSON.stringify({
+      byCareerId: { invalid: { schemaVersion: 1 } },
+    }));
+
+    expect(careers.loadCachedCareerPlan('personal', id, fingerprint, 'bad')).toBeNull();
+    expect(careers.loadCachedCareerPlan('personal', id, fingerprint, selectedCareerId)).toEqual(plan);
+    expect(careers.loadCareerProgress('personal', id, fingerprint, selectedCareerId)).toEqual({
+      completedMilestoneIds: ['m1'],
+      resourceStatuses: { r1: 'completed' },
+    });
+    expect(readiness.loadReadinessResult('personal', id, 'invalid')).toBeNull();
+  });
 });

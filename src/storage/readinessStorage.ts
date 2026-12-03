@@ -1,6 +1,14 @@
 import type { ReadinessEvaluationResult } from '../types/readiness';
 import type { ProfileMode } from '../types/studentProfile';
 import { getPersonalStorageScope } from './accountScope';
+import {
+  getModeScopeKey,
+  isPlainRecord,
+  parseStorageJson,
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from './safeStorage';
 
 const READINESS_KEY_PREFIX = 'careeros.v1.readiness.';
 
@@ -22,44 +30,33 @@ export function subscribeReadinessStorage(listener: () => void): () => void {
   };
 }
 
-function getScopeKey(mode: ProfileMode, profileId: string): string {
-  return mode === 'demo' ? `demo.${profileId}` : getPersonalStorageScope();
+function isStoredReadinessEntry(value: unknown): value is ReadinessEvaluationResult {
+  return (
+    isPlainRecord(value) &&
+    value.schemaVersion === 1 &&
+    typeof value.careerId === 'string' &&
+    typeof value.summary === 'string' &&
+    Array.isArray(value.questionFeedback) &&
+    Array.isArray(value.discoveryPlatforms)
+  );
 }
 
-function safeGet(key: string): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
+function parseScopedReadinessMap(raw: unknown): ScopedReadinessMap | null {
+  if (!isPlainRecord(raw) || !isPlainRecord(raw.byCareerId)) return null;
+  const byCareerId: Record<string, ReadinessEvaluationResult> = {};
+  for (const [careerId, entry] of Object.entries(raw.byCareerId)) {
+    if (isStoredReadinessEntry(entry)) {
+      byCareerId[careerId] = entry;
+    }
   }
+  return { byCareerId };
 }
 
-function safeSet(key: string, value: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Fallback active in memory
-  }
-}
-
-function safeRemove(key: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // Ignore storage removal errors
-  }
-}
-
-function safeJson<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
+function readReadinessMap(scope: string): ScopedReadinessMap | null {
+  const parsed = parseScopedReadinessMap(
+    parseStorageJson(readStorageItem(`${READINESS_KEY_PREFIX}${scope}`)),
+  );
+  return parsed ?? memoryReadiness.get(scope) ?? null;
 }
 
 export function loadReadinessResult(
@@ -67,21 +64,14 @@ export function loadReadinessResult(
   profileId: string,
   careerId: string,
 ): ReadinessEvaluationResult | null {
-  const scope = getScopeKey(mode, profileId);
-  const parsed =
-    safeJson<ScopedReadinessMap>(safeGet(`${READINESS_KEY_PREFIX}${scope}`)) ??
-    memoryReadiness.get(scope);
-
-  return parsed?.byCareerId?.[careerId] ?? null;
+  const scope = getModeScopeKey(mode, profileId);
+  return readReadinessMap(scope)?.byCareerId?.[careerId] ?? null;
 }
 
-export function loadAllPersonalReadinessResults(scope = getPersonalStorageScope()): Record<
-  string,
-  ReadinessEvaluationResult
-> {
-  const parsed =
-    safeJson<ScopedReadinessMap>(safeGet(`${READINESS_KEY_PREFIX}${scope}`)) ??
-    memoryReadiness.get(scope);
+export function loadAllPersonalReadinessResults(
+  scope = getPersonalStorageScope(),
+): Record<string, ReadinessEvaluationResult> {
+  const parsed = readReadinessMap(scope);
   return parsed?.byCareerId ? { ...parsed.byCareerId } : {};
 }
 
@@ -90,11 +80,9 @@ export function saveReadinessResult(
   profileId: string,
   result: ReadinessEvaluationResult,
 ): void {
-  const scope = getScopeKey(mode, profileId);
+  const scope = getModeScopeKey(mode, profileId);
   const storageKey = `${READINESS_KEY_PREFIX}${scope}`;
-  const existing =
-    safeJson<ScopedReadinessMap>(safeGet(storageKey)) ??
-    memoryReadiness.get(scope) ?? { byCareerId: {} };
+  const existing = readReadinessMap(scope) ?? { byCareerId: {} };
 
   const nextMap: ScopedReadinessMap = {
     byCareerId: {
@@ -104,7 +92,7 @@ export function saveReadinessResult(
   };
 
   memoryReadiness.set(scope, nextMap);
-  safeSet(storageKey, JSON.stringify(nextMap));
+  writeStorageItem(storageKey, JSON.stringify(nextMap));
   notifyReadinessListeners();
 }
 
@@ -114,17 +102,15 @@ export function hydrateAccountReadinessResults(
 ): void {
   const scope = `account.${userId}`;
   const storageKey = `${READINESS_KEY_PREFIX}${scope}`;
-  const nextMap: ScopedReadinessMap = {
-    byCareerId: { ...readinessByCareerId },
-  };
+  const nextMap: ScopedReadinessMap = { byCareerId: { ...readinessByCareerId } };
   memoryReadiness.set(scope, nextMap);
-  safeSet(storageKey, JSON.stringify(nextMap));
+  writeStorageItem(storageKey, JSON.stringify(nextMap));
   notifyReadinessListeners();
 }
 
 export function clearAccountReadinessCache(userId: string): void {
   const scope = `account.${userId}`;
   memoryReadiness.delete(scope);
-  safeRemove(`${READINESS_KEY_PREFIX}${scope}`);
+  removeStorageItem(`${READINESS_KEY_PREFIX}${scope}`);
   notifyReadinessListeners();
 }

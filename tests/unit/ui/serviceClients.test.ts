@@ -141,4 +141,14 @@ describe('account HTTP client', () => {
     expect(fetcher).not.toHaveBeenCalled();
     await expect(fetchRuntimeCapabilities()).resolves.toBeNull();
   });
+
+  it('rejects malformed health and account state payloads at the boundary', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: 'yes', aiConfigured: true }))
+      .mockResolvedValueOnce(Response.json({ user: { id: 42 }, state: {} }));
+    vi.stubGlobal('fetch', fetcher);
+
+    await expect(fetchRuntimeCapabilities()).resolves.toBeNull();
+    await expect(fetchAuthenticatedAccountState()).resolves.toBeNull();
+  });
 });

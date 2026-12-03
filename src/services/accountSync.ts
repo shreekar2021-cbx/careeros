@@ -19,6 +19,7 @@ import {
   getActiveRegisteredUser,
   type AuthenticatedAccountUser,
 } from '../storage/accountScope';
+import { isPlainRecord } from '../storage/safeStorage';
 import type {
   CareerIntelligencePlan,
   CareerProgressState,
@@ -54,11 +55,57 @@ export interface AccountStatePatch {
   clearProfile?: boolean;
 }
 
+function isRuntimeCapabilities(value: unknown): value is RuntimeCapabilities {
+  if (!isPlainRecord(value)) return false;
+  const providerValid = value.provider === null || value.provider === 'groq' || value.provider === 'gemini';
+  return (
+    typeof value.ok === 'boolean' &&
+    typeof value.aiConfigured === 'boolean' &&
+    providerValid &&
+    typeof value.model === 'string' &&
+    typeof value.fallbackAvailable === 'boolean' &&
+    typeof value.authConfigured === 'boolean' &&
+    typeof value.databaseConfigured === 'boolean'
+  );
+}
+
+function isAuthenticatedAccountUser(value: unknown): value is AuthenticatedAccountUser {
+  return (
+    isPlainRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.email === 'string' &&
+    typeof value.name === 'string'
+  );
+}
+
+function isPersistedAccountStatePayload(value: unknown): value is PersistedAccountStatePayload {
+  return (
+    isPlainRecord(value) &&
+    (value.profile === null || isPlainRecord(value.profile)) &&
+    (value.activeCareerId === null || typeof value.activeCareerId === 'string') &&
+    Array.isArray(value.plans) &&
+    isPlainRecord(value.progressByCareerId) &&
+    isPlainRecord(value.readinessByCareerId) &&
+    (value.updatedAt === null || typeof value.updatedAt === 'string')
+  );
+}
+
+function isAuthenticatedAccountResponse(
+  value: unknown,
+): value is { user: AuthenticatedAccountUser; state: PersistedAccountStatePayload } {
+  return (
+    isPlainRecord(value) &&
+    isAuthenticatedAccountUser(value.user) &&
+    isPersistedAccountStatePayload(value.state)
+  );
+}
+
 export async function fetchRuntimeCapabilities(signal?: AbortSignal): Promise<RuntimeCapabilities | null> {
   try {
     const res = await fetch('/api/health', { cache: 'no-store', signal });
     if (!res.ok) return null;
-    return (await res.json()) as RuntimeCapabilities;
+    const data: unknown = await res.json().catch(() => null);
+    return isRuntimeCapabilities(data) ? data : null;
   } catch {
     return null;
   }
@@ -75,16 +122,11 @@ export async function fetchAuthenticatedAccountState(signal?: AbortSignal): Prom
       cache: 'no-store',
       signal,
     });
-    if (res.status === 401 || res.status === 503) {
+    if (res.status === 401 || res.status === 503 || !res.ok) {
       return null;
     }
-    if (!res.ok) {
-      return null;
-    }
-    return (await res.json()) as {
-      user: AuthenticatedAccountUser;
-      state: PersistedAccountStatePayload;
-    };
+    const data: unknown = await res.json().catch(() => null);
+    return isAuthenticatedAccountResponse(data) ? data : null;
   } catch {
     return null;
   }
@@ -98,9 +140,7 @@ export async function syncRegisteredAccountPatch(
   try {
     const res = await fetch('/api/account/state', {
       method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       body: JSON.stringify(patch),
     });
@@ -161,4 +201,3 @@ export function getRegisteredProgressKey(
 ): string {
   return `${fingerprint}:${careerId}`;
 }
-

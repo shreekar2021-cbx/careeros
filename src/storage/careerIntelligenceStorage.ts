@@ -5,12 +5,26 @@ import type {
 } from '../types/careerIntelligence';
 import type { ProfileMode } from '../types/studentProfile';
 import { getPersonalStorageScope } from './accountScope';
+import {
+  getModeScopeKey,
+  isPlainRecord,
+  parseEnumMember,
+  parseStorageJson,
+  readStorageItem,
+  removeStorageItem,
+  writeStorageItem,
+} from './safeStorage';
 
 export { computeProfileFingerprint as computeClientProfileFingerprint } from '../utils/profileFingerprint.js';
 
 const CACHE_KEY_PREFIX = 'careeros.v1.intelligence.';
 const PROGRESS_KEY_PREFIX = 'careeros.v1.progress.';
 const ACTIVE_CAREER_KEY_PREFIX = 'careeros.v1.activeCareer.';
+const RESOURCE_STATUS_VALUES: readonly ResourceProgressStatus[] = [
+  'not_started',
+  'in_progress',
+  'completed',
+];
 
 interface ScopedCareerCache {
   fingerprint: string;
@@ -37,54 +51,77 @@ export function subscribeCareerProgress(listener: () => void): () => void {
   };
 }
 
-export function getScopeKey(mode: ProfileMode, profileId: string): string {
-  return mode === 'demo' ? `demo.${profileId}` : getPersonalStorageScope();
+function isStoredPlanEnvelope(value: unknown): value is CareerIntelligencePlan {
+  return (
+    isPlainRecord(value) &&
+    value.schemaVersion === 1 &&
+    typeof value.profileFingerprint === 'string' &&
+    Array.isArray(value.recommendations) &&
+    Array.isArray(value.roadmap)
+  );
 }
 
-function safeGet(key: string): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
+function parseScopedCareerCache(raw: unknown): ScopedCareerCache | null {
+  if (!isPlainRecord(raw) || typeof raw.fingerprint !== 'string' || !isPlainRecord(raw.plansByCareerId)) {
     return null;
   }
+  const plansByCareerId: Record<string, CareerIntelligencePlan> = {};
+  for (const [careerId, plan] of Object.entries(raw.plansByCareerId)) {
+    if (isStoredPlanEnvelope(plan)) {
+      plansByCareerId[careerId] = plan;
+    }
+  }
+  return { fingerprint: raw.fingerprint, plansByCareerId };
 }
 
-function safeSet(key: string, value: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Fallback remains active in memory
+function normalizeProgressEntry(raw: unknown): CareerProgressState {
+  if (!isPlainRecord(raw)) {
+    return { completedMilestoneIds: [], resourceStatuses: {} };
   }
+  const completedMilestoneIds = Array.isArray(raw.completedMilestoneIds)
+    ? raw.completedMilestoneIds.filter((id): id is string => typeof id === 'string')
+    : [];
+  const resourceStatuses: Record<string, ResourceProgressStatus> = {};
+  if (isPlainRecord(raw.resourceStatuses)) {
+    for (const [resourceId, status] of Object.entries(raw.resourceStatuses)) {
+      const valid = parseEnumMember(status, RESOURCE_STATUS_VALUES);
+      if (valid) resourceStatuses[resourceId] = valid;
+    }
+  }
+  return { completedMilestoneIds, resourceStatuses };
 }
 
-function safeRemove(key: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // Ignore storage removal errors
+function parseScopedProgressMap(raw: unknown): ScopedProgressMap | null {
+  if (!isPlainRecord(raw) || !isPlainRecord(raw.byCareerId)) return null;
+  const byCareerId: Record<string, CareerProgressState> = {};
+  for (const [entryKey, entry] of Object.entries(raw.byCareerId)) {
+    byCareerId[entryKey] = normalizeProgressEntry(entry);
   }
+  return { byCareerId };
 }
 
-function safeJson<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
-  }
+function readCachedCareerMap(scope: string): ScopedCareerCache | null {
+  const parsed = parseScopedCareerCache(
+    parseStorageJson(readStorageItem(`${CACHE_KEY_PREFIX}${scope}`)),
+  );
+  return parsed ?? memoryPlanCache.get(scope) ?? null;
+}
+
+function readProgressMap(scope: string): ScopedProgressMap | null {
+  const parsed = parseScopedProgressMap(
+    parseStorageJson(readStorageItem(`${PROGRESS_KEY_PREFIX}${scope}`)),
+  );
+  return parsed ?? memoryProgress.get(scope) ?? null;
 }
 
 export function getSelectedCareerId(
   mode: ProfileMode,
   profileId: string,
   fingerprint: string,
-  scope = getScopeKey(mode, profileId),
+  scope = getModeScopeKey(mode, profileId),
 ): string | null {
   const fullKey = `${ACTIVE_CAREER_KEY_PREFIX}${scope}.${fingerprint}`;
-  const stored = safeGet(fullKey);
+  const stored = readStorageItem(fullKey);
   if (stored) {
     memoryActiveCareer.set(fullKey, stored);
     return stored;
@@ -98,10 +135,10 @@ export function setSelectedCareerId(
   fingerprint: string,
   careerId: string,
 ): void {
-  const scope = getScopeKey(mode, profileId);
+  const scope = getModeScopeKey(mode, profileId);
   const fullKey = `${ACTIVE_CAREER_KEY_PREFIX}${scope}.${fingerprint}`;
   memoryActiveCareer.set(fullKey, careerId);
-  safeSet(fullKey, careerId);
+  writeStorageItem(fullKey, careerId);
 }
 
 export function loadCachedCareerPlan(
@@ -110,22 +147,17 @@ export function loadCachedCareerPlan(
   fingerprint: string,
   careerId?: string | null,
 ): CareerIntelligencePlan | null {
-  const scope = getScopeKey(mode, profileId);
-  const storageKey = `${CACHE_KEY_PREFIX}${scope}`;
-  const parsed =
-    safeJson<ScopedCareerCache>(safeGet(storageKey)) ?? memoryPlanCache.get(scope) ?? null;
+  const scope = getModeScopeKey(mode, profileId);
+  const parsed = readCachedCareerMap(scope);
 
-  if (!parsed || parsed.fingerprint !== fingerprint) {
-    return null;
-  }
+  if (!parsed || parsed.fingerprint !== fingerprint) return null;
 
   const targetId =
     careerId ??
     getSelectedCareerId(mode, profileId, fingerprint) ??
     Object.keys(parsed.plansByCareerId)[0];
 
-  if (!targetId) return null;
-  return parsed.plansByCareerId[targetId] ?? null;
+  return targetId ? parsed.plansByCareerId[targetId] ?? null : null;
 }
 
 export function saveCachedCareerPlan(
@@ -133,11 +165,9 @@ export function saveCachedCareerPlan(
   profileId: string,
   plan: CareerIntelligencePlan,
 ): void {
-  const scope = getScopeKey(mode, profileId);
+  const scope = getModeScopeKey(mode, profileId);
   const storageKey = `${CACHE_KEY_PREFIX}${scope}`;
-
-  const existing =
-    safeJson<ScopedCareerCache>(safeGet(storageKey)) ?? memoryPlanCache.get(scope);
+  const existing = readCachedCareerMap(scope);
 
   const nextCache: ScopedCareerCache =
     existing && existing.fingerprint === plan.profileFingerprint
@@ -156,14 +186,14 @@ export function saveCachedCareerPlan(
         };
 
   memoryPlanCache.set(scope, nextCache);
-  safeSet(storageKey, JSON.stringify(nextCache));
+  writeStorageItem(storageKey, JSON.stringify(nextCache));
   setSelectedCareerId(mode, profileId, plan.profileFingerprint, plan.selectedCareerId);
 }
 
 export function clearScopedCareerCache(mode: ProfileMode, profileId: string): void {
-  const scope = getScopeKey(mode, profileId);
+  const scope = getModeScopeKey(mode, profileId);
   memoryPlanCache.delete(scope);
-  safeRemove(`${CACHE_KEY_PREFIX}${scope}`);
+  removeStorageItem(`${CACHE_KEY_PREFIX}${scope}`);
 }
 
 function getProgressEntryKey(fingerprint: string, careerId: string): string {
@@ -176,19 +206,10 @@ export function loadCareerProgress(
   fingerprint: string,
   careerId: string,
 ): CareerProgressState {
-  const scope = getScopeKey(mode, profileId);
-  const storageKey = `${PROGRESS_KEY_PREFIX}${scope}`;
-  const parsed =
-    safeJson<ScopedProgressMap>(safeGet(storageKey)) ?? memoryProgress.get(scope);
-
-  const entryKey = getProgressEntryKey(fingerprint, careerId);
-  const found = parsed?.byCareerId?.[entryKey];
-  return {
-    completedMilestoneIds: Array.isArray(found?.completedMilestoneIds)
-      ? found.completedMilestoneIds
-      : [],
-    resourceStatuses: found?.resourceStatuses ?? {},
-  };
+  const scope = getModeScopeKey(mode, profileId);
+  const parsed = readProgressMap(scope);
+  const found = parsed?.byCareerId?.[getProgressEntryKey(fingerprint, careerId)];
+  return found ?? { completedMilestoneIds: [], resourceStatuses: {} };
 }
 
 function updateCareerProgress(
@@ -198,11 +219,9 @@ function updateCareerProgress(
   careerId: string,
   updater: (prev: CareerProgressState) => CareerProgressState,
 ): CareerProgressState {
-  const scope = getScopeKey(mode, profileId);
+  const scope = getModeScopeKey(mode, profileId);
   const storageKey = `${PROGRESS_KEY_PREFIX}${scope}`;
-  const existing =
-    safeJson<ScopedProgressMap>(safeGet(storageKey)) ??
-    memoryProgress.get(scope) ?? { byCareerId: {} };
+  const existing = readProgressMap(scope) ?? { byCareerId: {} };
 
   const current = loadCareerProgress(mode, profileId, fingerprint, careerId);
   const updated = updater(current);
@@ -215,7 +234,7 @@ function updateCareerProgress(
   };
 
   memoryProgress.set(scope, nextMap);
-  safeSet(storageKey, JSON.stringify(nextMap));
+  writeStorageItem(storageKey, JSON.stringify(nextMap));
   notifyProgressListeners();
   return updated;
 }
@@ -261,10 +280,9 @@ export function clearScopedCareerProgress(
   fingerprint: string,
   careerId: string,
 ): void {
-  const scope = getScopeKey(mode, profileId);
+  const scope = getModeScopeKey(mode, profileId);
   const storageKey = `${PROGRESS_KEY_PREFIX}${scope}`;
-  const existing =
-    safeJson<ScopedProgressMap>(safeGet(storageKey)) ?? memoryProgress.get(scope);
+  const existing = readProgressMap(scope);
   if (!existing) return;
 
   const entryKey = getProgressEntryKey(fingerprint, careerId);
@@ -273,7 +291,7 @@ export function clearScopedCareerProgress(
   const { [entryKey]: _removed, ...rest } = existing.byCareerId;
   const nextMap: ScopedProgressMap = { byCareerId: rest };
   memoryProgress.set(scope, nextMap);
-  safeSet(storageKey, JSON.stringify(nextMap));
+  writeStorageItem(storageKey, JSON.stringify(nextMap));
   notifyProgressListeners();
 }
 
@@ -284,12 +302,8 @@ export function loadPersonalCacheForSync(
   progressByCareerId: Record<string, CareerProgressState>;
 } {
   const scope = scopeOverride ?? getPersonalStorageScope();
-  const cache =
-    safeJson<ScopedCareerCache>(safeGet(`${CACHE_KEY_PREFIX}${scope}`)) ??
-    memoryPlanCache.get(scope);
-  const prog =
-    safeJson<ScopedProgressMap>(safeGet(`${PROGRESS_KEY_PREFIX}${scope}`)) ??
-    memoryProgress.get(scope);
+  const cache = readCachedCareerMap(scope);
+  const prog = readProgressMap(scope);
 
   return {
     plans: cache?.plansByCareerId ? Object.values(cache.plansByCareerId) : [],
@@ -317,28 +331,23 @@ export function hydrateAccountCareerCache(
     for (const plan of matchingPlans) {
       plansByCareerId[plan.selectedCareerId] = plan;
     }
-    const cachePayload: ScopedCareerCache = {
-      fingerprint,
-      plansByCareerId,
-    };
+    const cachePayload: ScopedCareerCache = { fingerprint, plansByCareerId };
     memoryPlanCache.set(scope, cachePayload);
-    safeSet(cacheStorageKey, JSON.stringify(cachePayload));
+    writeStorageItem(cacheStorageKey, JSON.stringify(cachePayload));
 
     if (activeCareerId) {
       const activeKey = `${ACTIVE_CAREER_KEY_PREFIX}${scope}.${fingerprint}`;
       memoryActiveCareer.set(activeKey, activeCareerId);
-      safeSet(activeKey, activeCareerId);
+      writeStorageItem(activeKey, activeCareerId);
     }
   } else {
     memoryPlanCache.delete(scope);
-    safeRemove(cacheStorageKey);
+    removeStorageItem(cacheStorageKey);
   }
 
-  const nextProg: ScopedProgressMap = {
-    byCareerId: { ...progressByCareerId },
-  };
+  const nextProg: ScopedProgressMap = { byCareerId: { ...progressByCareerId } };
   memoryProgress.set(scope, nextProg);
-  safeSet(progStorageKey, JSON.stringify(nextProg));
+  writeStorageItem(progStorageKey, JSON.stringify(nextProg));
   notifyProgressListeners();
 }
 
@@ -346,8 +355,8 @@ export function clearAccountCareerCache(userId: string): void {
   const scope = `account.${userId}`;
   memoryPlanCache.delete(scope);
   memoryProgress.delete(scope);
-  safeRemove(`${CACHE_KEY_PREFIX}${scope}`);
-  safeRemove(`${PROGRESS_KEY_PREFIX}${scope}`);
+  removeStorageItem(`${CACHE_KEY_PREFIX}${scope}`);
+  removeStorageItem(`${PROGRESS_KEY_PREFIX}${scope}`);
   const prefix = `${ACTIVE_CAREER_KEY_PREFIX}${scope}.`;
   for (const key of memoryActiveCareer.keys()) {
     if (key.startsWith(prefix)) memoryActiveCareer.delete(key);
