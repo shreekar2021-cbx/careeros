@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
-import { ArrowRightIcon } from '../components/BrandMark';
 import {
-  OnboardingStepContent,
-  commitPendingInterest,
-  commitPendingPriority,
-  commitPendingSkill,
-  type PendingCustomInputs,
-} from '../components/onboarding/OnboardingStepContent';
+  OnboardingActionBar,
+  OnboardingProgressHeader,
+} from '../components/onboarding/OnboardingChrome';
+import { OnboardingStepContent } from '../components/onboarding/OnboardingStepContent';
 import { OnboardingSummary } from '../components/onboarding/OnboardingSummary';
+import {
+  ACADEMIC_STAGE_STEP_INDEX,
+  EMPTY_PENDING_INPUTS,
+  commitPendingForStep,
+  computeAdvanceDraft,
+  computeBackDraft,
+  computeSkipOptionalDraft,
+  type PendingCustomInputs,
+} from '../components/onboarding/onboardingHelpers';
 import { useAuth } from '../context/AuthContext';
 import { syncRegisteredAccountPatch } from '../services/accountSync';
 import { getPersonalStorageScope, subscribeActiveRegisteredUser } from '../storage/accountScope';
@@ -28,12 +34,6 @@ import {
 } from '../utils/profileValidation';
 
 const CINEMATIC_EASE = [0.22, 1, 0.36, 1] as const;
-
-const EMPTY_PENDING_INPUTS: PendingCustomInputs = {
-  interest: '',
-  skill: '',
-  priority: '',
-};
 
 export function OnboardingPage() {
   const navigate = useNavigate();
@@ -103,7 +103,7 @@ export function OnboardingPage() {
     return () => { obsolete = true; };
   }, [draft, draftScope]);
 
-  // Synchronous mount of incoming question ensures heading exists immediately for focus & scroll
+  // Synchronous mount of incoming question ensures heading exists immediately for focus & scroll.
   useEffect(() => {
     if (!hasInteractedStepRef.current) return;
     const frame = window.requestAnimationFrame(() => {
@@ -142,31 +142,12 @@ export function OnboardingPage() {
     [],
   );
 
-  const commitPendingForCurrentStep = useCallback(
-    (
-      stepIndex: number,
-      profile: StudentProfile,
-    ): { profile: StudentProfile; clearedField: keyof PendingCustomInputs | null } => {
-      if (stepIndex === 3 && pendingInputs.interest.trim()) {
-        const res = commitPendingInterest(profile, pendingInputs.interest);
-        return { profile: res.profile, clearedField: 'interest' };
-      }
-      if (stepIndex === 4 && pendingInputs.skill.trim()) {
-        const res = commitPendingSkill(profile, pendingInputs.skill);
-        return { profile: res.profile, clearedField: 'skill' };
-      }
-      if (stepIndex === 7 && pendingInputs.priority.trim()) {
-        const res = commitPendingPriority(profile, pendingInputs.priority);
-        return { profile: res.profile, clearedField: 'priority' };
-      }
-      return { profile, clearedField: null };
-    },
-    [pendingInputs],
-  );
-
   const handleAdvance = useCallback(() => {
-    const { profile: committedProfile, clearedField } =
-      commitPendingForCurrentStep(draft.currentStepIndex, draft.profile);
+    const { profile: committedProfile, clearedField } = commitPendingForStep(
+      draft.currentStepIndex,
+      draft.profile,
+      pendingInputs,
+    );
 
     if (clearedField) {
       setPendingInputs((prev) => ({ ...prev, [clearedField]: '' }));
@@ -185,48 +166,8 @@ export function OnboardingPage() {
     setWasResumedOnEntry(false);
     setValidationError(null);
     setDirection(1);
-
-    if (draft.editingFromSummary) {
-      const nextInvalid = findFirstInvalidStep(committedProfile);
-      if (nextInvalid === null) {
-        setDraft((prev) => ({
-          ...prev,
-          profile: committedProfile,
-          inSummary: true,
-          editingFromSummary: false,
-        }));
-        return;
-      }
-      setDraft((prev) => ({
-        ...prev,
-        profile: committedProfile,
-        currentStepIndex: nextInvalid,
-        inSummary: false,
-      }));
-      return;
-    }
-
-    if (draft.currentStepIndex >= TOTAL_ONBOARDING_STEPS - 1) {
-      setDraft((prev) => ({
-        ...prev,
-        profile: committedProfile,
-        inSummary: true,
-        editingFromSummary: false,
-      }));
-      return;
-    }
-
-    setDraft((prev) => ({
-      ...prev,
-      profile: committedProfile,
-      currentStepIndex: prev.currentStepIndex + 1,
-    }));
-  }, [
-    commitPendingForCurrentStep,
-    draft.currentStepIndex,
-    draft.editingFromSummary,
-    draft.profile,
-  ]);
+    setDraft((prev) => computeAdvanceDraft(prev, committedProfile));
+  }, [draft.currentStepIndex, draft.profile, pendingInputs]);
 
   const handleBack = useCallback(() => {
     hasInteractedStepRef.current = true;
@@ -234,59 +175,23 @@ export function OnboardingPage() {
     setValidationError(null);
     setDirection(-1);
 
-    if (draft.editingFromSummary) {
-      const nextInvalid = findFirstInvalidStep(draft.profile);
-      if (nextInvalid === null) {
-        setDraft((prev) => ({
-          ...prev,
-          inSummary: true,
-          editingFromSummary: false,
-        }));
-        return;
-      }
-      setDraft((prev) => ({
-        ...prev,
-        currentStepIndex: nextInvalid,
-        inSummary: false,
-      }));
-      return;
-    }
-
-    if (draft.currentStepIndex === 0) {
+    const { nextDraft, exitToHome } = computeBackDraft(draft);
+    if (exitToHome) {
       navigate('/');
       return;
     }
-
-    setDraft((prev) => ({
-      ...prev,
-      currentStepIndex: prev.currentStepIndex - 1,
-      inSummary: false,
-    }));
-  }, [draft.currentStepIndex, draft.editingFromSummary, draft.profile, navigate]);
+    setDraft(nextDraft);
+  }, [draft, navigate]);
 
   const handleSkipOptionalStep = useCallback(() => {
-    if (draft.currentStepIndex !== 2 || draft.profile.educationLevel !== 'other') {
-      return;
-    }
+    const nextDraft = computeSkipOptionalDraft(draft);
+    if (!nextDraft) return;
     hasInteractedStepRef.current = true;
     setWasResumedOnEntry(false);
     setValidationError(null);
     setDirection(1);
-    const nextProfile: StudentProfile = {
-      ...draft.profile,
-      academicStage: null,
-    };
-    const returnToSummary =
-      draft.editingFromSummary && findFirstInvalidStep(nextProfile) === null;
-
-    setDraft((prev) => ({
-      ...prev,
-      profile: nextProfile,
-      currentStepIndex: returnToSummary ? prev.currentStepIndex : 3,
-      inSummary: returnToSummary,
-      editingFromSummary: returnToSummary ? false : prev.editingFromSummary,
-    }));
-  }, [draft.currentStepIndex, draft.editingFromSummary, draft.profile]);
+    setDraft(nextDraft);
+  }, [draft]);
 
   const handleRestart = () => {
     hasInteractedStepRef.current = true;
@@ -334,23 +239,10 @@ export function OnboardingPage() {
     navigate('/dashboard');
   };
 
-  const progressRatio = draft.inSummary
-    ? 1
-    : (draft.currentStepIndex + 1) / TOTAL_ONBOARDING_STEPS;
-
   const isOptionalStep =
     !draft.inSummary &&
-    draft.currentStepIndex === 2 &&
+    draft.currentStepIndex === ACADEMIC_STAGE_STEP_INDEX &&
     draft.profile.educationLevel === 'other';
-
-  const formattedStep = String(draft.currentStepIndex + 1).padStart(2, '0');
-  const formattedTotal = String(TOTAL_ONBOARDING_STEPS).padStart(2, '0');
-
-  const backButtonLabel = draft.editingFromSummary
-    ? 'Return to review'
-    : draft.currentStepIndex === 0
-      ? 'Home'
-      : 'Back';
 
   return (
     <section
@@ -359,45 +251,14 @@ export function OnboardingPage() {
       className="onboarding-shell"
       aria-labelledby="onboarding-question-heading"
     >
-      <div className="onboarding-progress">
-        <div className="onboarding-progress__meta">
-          <span className="onboarding-progress__count">
-            {user ? `Account · ${user.name}` : 'Guest Mode'} ·{' '}
-            {draft.inSummary ? 'Review' : `${formattedStep} / ${formattedTotal}`}
-          </span>
-
-          <div className="onboarding-progress__controls">
-            {wasResumedOnEntry && !draft.inSummary && (
-              <span className="onboarding-progress__status">Progress restored</span>
-            )}
-            {hasResumableProgress(draft) && (
-              <button
-                type="button"
-                className="onboarding-reset-link"
-                onClick={handleRestart}
-              >
-                Start over
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div
-          className="onboarding-progress__track"
-          role="progressbar"
-          aria-valuemin={1}
-          aria-valuemax={TOTAL_ONBOARDING_STEPS}
-          aria-valuenow={
-            draft.inSummary ? TOTAL_ONBOARDING_STEPS : draft.currentStepIndex + 1
-          }
-          aria-label="Onboarding progress"
-        >
-          <div
-            className="onboarding-progress__fill"
-            style={{ transform: `scaleX(${progressRatio})` }}
-          />
-        </div>
-      </div>
+      <OnboardingProgressHeader
+        userName={user?.name ?? null}
+        currentStepIndex={draft.currentStepIndex}
+        inSummary={draft.inSummary}
+        wasResumedOnEntry={wasResumedOnEntry}
+        canRestart={hasResumableProgress(draft)}
+        onRestart={handleRestart}
+      />
 
       {!storageAvailable && (
         <p className="onboarding-storage-note" role="status">
@@ -448,44 +309,14 @@ export function OnboardingPage() {
             onRequestAdvance={handleAdvance}
           />
 
-          <div className="onboarding-actions">
-            <div className="onboarding-actions__left">
-              <button
-                type="button"
-                className="nav-ghost-button"
-                onClick={handleBack}
-              >
-                {backButtonLabel}
-              </button>
-
-              {isOptionalStep && (
-                <button
-                  type="button"
-                  className="nav-ghost-button nav-ghost-button--subtle"
-                  onClick={handleSkipOptionalStep}
-                >
-                  Skip
-                </button>
-              )}
-            </div>
-
-            <button
-              type="button"
-              className="cta-button cta-button--primary"
-              onClick={handleAdvance}
-            >
-              <span>
-                {draft.editingFromSummary
-                  ? 'Save & Review'
-                  : draft.currentStepIndex === TOTAL_ONBOARDING_STEPS - 1
-                    ? 'Review Answers'
-                    : 'Continue'}
-              </span>
-              <span className="cta-button__arrow">
-                <ArrowRightIcon />
-              </span>
-            </button>
-          </div>
+          <OnboardingActionBar
+            editingFromSummary={draft.editingFromSummary}
+            currentStepIndex={draft.currentStepIndex}
+            isOptionalStep={isOptionalStep}
+            onBack={handleBack}
+            onSkip={handleSkipOptionalStep}
+            onAdvance={handleAdvance}
+          />
         </motion.div>
       )}
     </section>
