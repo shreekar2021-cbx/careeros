@@ -1,4 +1,3 @@
-import * as z from 'zod/mini';
 import {
   evaluateDemoReadiness,
   generateDemoReadinessQuiz,
@@ -6,11 +5,7 @@ import {
 import { syncRegisteredAccountPatch } from './accountSync';
 import { getActiveRegisteredUser, getPersonalStorageScope } from '../storage/accountScope';
 import { saveReadinessResult } from '../storage/readinessStorage';
-import {
-  CAREER_TITLE_MAX_LENGTH,
-  CAREER_TITLE_MIN_LENGTH,
-  type CareerRecommendation,
-} from '../types/careerIntelligence';
+import type { CareerRecommendation } from '../types/careerIntelligence';
 import type {
   ReadinessAnswerSubmission,
   ReadinessAssessmentQuiz,
@@ -34,66 +29,23 @@ type ReadinessRequest =
       answers: ReadinessAnswerSubmission[];
     };
 
-const text = z.string().check(z.minLength(1));
-const errorResponseSchema = z.object({ error: text });
-const responseMetadata = {
-  schemaVersion: z.literal(1),
-  careerId: text,
-  careerTitle: z.string().check(z.refine((title) => {
-    const length = title.trim().length;
-    return length >= CAREER_TITLE_MIN_LENGTH && length <= CAREER_TITLE_MAX_LENGTH;
-  })),
-  source: z.enum(['groq', 'gemini', 'sample-fallback']),
-  modelUsed: z.optional(z.string()),
-};
+function loadReadinessValidation(signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const validation = import('./readinessResponseValidation');
+  if (!signal) return validation;
 
-const quizResponseSchema = z.looseObject({
-  ...responseMetadata,
-  disciplineLabel: text,
-  generatedAt: text,
-  instructions: text,
-  questions: z.array(z.looseObject({
-    id: text,
-    prompt: text,
-    topic: text,
-    options: z.array(text).check(z.length(4)),
-  })).check(
-    z.minLength(4),
-    z.maxLength(6),
-    z.refine((questions) => new Set(questions.map(({ id }) => id)).size === questions.length),
-  ),
-});
-
-const evaluationResponseSchema = z.looseObject({
-  ...responseMetadata,
-  evaluatedAt: text,
-  readinessBand: z.enum(['Early Foundation', 'Building Momentum', 'Internship Ready', 'Entry-Role Competitive']),
-  summary: text,
-  verifiedStrengths: z.array(text),
-  skillGaps: z.array(text),
-  preparationActions: z.array(text),
-  questionFeedback: z.array(z.looseObject({
-    questionId: text,
-    prompt: text,
-    topic: text,
-    selectedOption: text,
-    assessment: text,
-    isStrong: z.boolean(),
-  })).check(z.minLength(4), z.maxLength(6)),
-  discoveryPlatforms: z.array(z.looseObject({
-    id: text,
-    name: text,
-    url: z.url({ protocol: /^https$/ }),
-    focus: text,
-    howToUse: text,
-  })),
-});
+  return new Promise<typeof import('./readinessResponseValidation')>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    void validation.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
 
 async function postReadiness(
   options: ReadinessOptions,
   request: ReadinessRequest,
   failureMessage: string,
-): Promise<unknown> {
+) {
   const { action, ...details } = request;
   const response = await fetch('/api/career/readiness', {
     method: 'POST',
@@ -110,23 +62,13 @@ async function postReadiness(
 
   const data: unknown = await response.json();
   if (!response.ok) {
-    const errorResponse = errorResponseSchema.safeParse(data);
-    throw new Error(errorResponse.success ? errorResponse.data.error : `${failureMessage} (${response.status}).`);
+    if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string' && data.error.length) {
+      throw new Error(data.error);
+    }
+    throw new Error(`${failureMessage} (${response.status}).`);
   }
-  return data;
-}
 
-function parseReadinessResponse<T extends { careerId: string }>(
-  schema: z.ZodMiniType<T>,
-  data: unknown,
-  careerId: string,
-  invalidMessage: string,
-): T {
-  const parsed = schema.safeParse(data);
-  if (!parsed.success || parsed.data.careerId !== careerId.trim()) {
-    throw new Error(invalidMessage);
-  }
-  return parsed.data;
+  return { data, validation: await loadReadinessValidation(options.signal) };
 }
 
 export async function generateCareerReadinessQuiz(options: ReadinessOptions): Promise<ReadinessAssessmentQuiz> {
@@ -134,12 +76,11 @@ export async function generateCareerReadinessQuiz(options: ReadinessOptions): Pr
     return generateDemoReadinessQuiz(options.profile, options.career);
   }
 
-  const data = await postReadiness(
+  const { data, validation } = await postReadiness(
     options, { action: 'generate' }, 'Unable to generate career readiness assessment',
   );
-  return parseReadinessResponse(
-    quizResponseSchema, data, options.career.id, 'The readiness service returned an invalid quiz.',
-  );
+  options.signal?.throwIfAborted();
+  return validation.parseReadinessQuiz(data, options.career.id);
 }
 
 export async function evaluateCareerReadinessAnswers(options: ReadinessOptions & {
@@ -147,10 +88,7 @@ export async function evaluateCareerReadinessAnswers(options: ReadinessOptions &
   answers: ReadinessAnswerSubmission[];
 }): Promise<ReadinessEvaluationResult> {
   const initialScope = getPersonalStorageScope();
-  const demoResult = options.mode === 'demo'
-    ? evaluateDemoReadiness(options.profile, options.career, options.answers)
-    : null;
-  const data = demoResult ? null : await postReadiness(options, {
+  const response = options.mode === 'demo' ? null : await postReadiness(options, {
     action: 'evaluate',
     questions: options.quiz.questions,
     answers: options.answers,
@@ -161,9 +99,9 @@ export async function evaluateCareerReadinessAnswers(options: ReadinessOptions &
     throw new DOMException('Career session changed.', 'AbortError');
   }
 
-  const result = demoResult ?? parseReadinessResponse(
-    evaluationResponseSchema, data, options.career.id, 'The readiness service returned an invalid evaluation.',
-  );
+  const result = response
+    ? response.validation.parseReadinessEvaluation(response.data, options.career.id)
+    : evaluateDemoReadiness(options.profile, options.career, options.answers);
   saveReadinessResult(options.mode, options.profile.id, result);
 
   if (options.mode === 'personal' && getActiveRegisteredUser()) {

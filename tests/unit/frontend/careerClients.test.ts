@@ -264,6 +264,44 @@ describe('readiness assessment lifecycle', () => {
     expect(storage.loadReadinessResult('personal', profile.id, career.id)).toBeNull();
   });
 
+  test.each(['abort', 'account switch'])('discards an evaluation on %s while validators load', async (interruption) => {
+    const validationStarted = vi.fn();
+    let releaseValidation!: () => void;
+    const validationGate = new Promise<void>((resolve) => { releaseValidation = resolve; });
+    vi.doMock(import('../../../src/services/readinessResponseValidation'), async (importOriginal) => {
+      validationStarted();
+      await validationGate;
+      return importOriginal();
+    });
+
+    try {
+      const client = await import('../../../src/services/readinessClient');
+      const accounts = await import('../../../src/storage/accountScope');
+      const storage = await import('../../../src/storage/readinessStorage');
+      const controller = new AbortController();
+      const fetch = vi.fn().mockResolvedValue(Response.json(result));
+      vi.stubGlobal('fetch', fetch);
+
+      const pending = client.evaluateCareerReadinessAnswers({ ...assessment, quiz, answers, signal: controller.signal });
+      await vi.waitFor(() => expect(validationStarted).toHaveBeenCalledOnce());
+      if (interruption === 'abort') {
+        controller.abort();
+      } else {
+        accounts.setActiveRegisteredUser({ id: 'new-account', email: 'new@example.test', name: 'New Account' });
+        releaseValidation();
+      }
+
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      expect(storage.loadAllPersonalReadinessResults('personal')).toEqual({});
+      expect(storage.loadAllPersonalReadinessResults('account.new-account')).toEqual({});
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseValidation();
+      await vi.dynamicImportSettled();
+      vi.doUnmock('../../../src/services/readinessResponseValidation');
+    }
+  });
+
   test('generates and grades offline scenarios with no provider, account or missing-answer credit', async () => {
     const client = await import('../../../src/services/readinessClient');
     const fetch = vi.fn();

@@ -150,6 +150,11 @@ test('Dashboard career tabs support keyboard selection, panels and persistence',
 
 test('Demo stays usable with all API requests blocked', async ({ context, page }) => {
   const careerCalls: string[] = [];
+  const validatorRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/assets/readinessResponseValidation-')) validatorRequests.push(path);
+  });
   await context.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.startsWith('/api/career/')) careerCalls.push(path);
@@ -166,23 +171,32 @@ test('Demo stays usable with all API requests blocked', async ({ context, page }
   await completeReadiness(page);
   await expect(page.getByRole('region', { name: 'Readiness summary' })).toContainText(/sample offline/i);
   expect(careerCalls).toEqual([]);
+  expect(validatorRequests).toEqual([]);
 });
 
 test('Guest readiness sends all selected answers and restores the result on refresh', async ({ context, page }) => {
   const { readinessRequests } = await installApiFixtures(context);
+  const validatorRequests: string[] = [];
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/assets/readinessResponseValidation-')) validatorRequests.push(path);
+  });
   const engineering = getDemoProfileById('demo-engineering');
   if (!engineering) throw new Error('Engineering fixture is missing.');
   await page.addInitScript((profile) => {
     localStorage.setItem('careeros.v1.personal.completed', JSON.stringify(profile));
   }, { ...engineering.profile, mode: 'personal' });
   await page.goto('/jobs');
+  expect(validatorRequests).toEqual([]);
   await completeReadiness(page);
+  expect(validatorRequests).toHaveLength(1);
   expect(readinessRequests.map((request) => request.action)).toEqual(['generate', 'evaluate']);
   expect(readinessRequests[1]?.answers?.length).toBeGreaterThanOrEqual(4);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Actionable Preparation Plan' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Discovery portals' })).toBeVisible();
   expect(readinessRequests).toHaveLength(2);
+  expect(validatorRequests).toHaveLength(1);
 });
 
 test('failed guidance preserves the Guest profile and offers a working retry', async ({ context, page }) => {
