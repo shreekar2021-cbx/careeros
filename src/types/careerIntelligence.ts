@@ -1,3 +1,6 @@
+export const CAREER_TITLE_MIN_LENGTH = 2;
+export const CAREER_TITLE_MAX_LENGTH = 180;
+
 export interface CareerRecommendation {
   id: string;
   title: string;

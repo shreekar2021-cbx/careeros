@@ -6,7 +6,11 @@ import {
 import { syncRegisteredAccountPatch } from './accountSync';
 import { getActiveRegisteredUser, getPersonalStorageScope } from '../storage/accountScope';
 import { saveReadinessResult } from '../storage/readinessStorage';
-import type { CareerRecommendation } from '../types/careerIntelligence';
+import {
+  CAREER_TITLE_MAX_LENGTH,
+  CAREER_TITLE_MIN_LENGTH,
+  type CareerRecommendation,
+} from '../types/careerIntelligence';
 import type {
   ReadinessAnswerSubmission,
   ReadinessAssessmentQuiz,
@@ -35,7 +39,10 @@ const errorResponseSchema = z.object({ error: text });
 const responseMetadata = {
   schemaVersion: z.literal(1),
   careerId: text,
-  careerTitle: text,
+  careerTitle: z.string().check(z.refine((title) => {
+    const length = title.trim().length;
+    return length >= CAREER_TITLE_MIN_LENGTH && length <= CAREER_TITLE_MAX_LENGTH;
+  })),
   source: z.enum(['groq', 'gemini', 'sample-fallback']),
   modelUsed: z.optional(z.string()),
 };

@@ -151,6 +151,7 @@ describe('readiness assessment lifecycle', () => {
       problem: 'duplicate question IDs',
       payload: { ...quiz, questions: quiz.questions.map((question) => ({ ...question, id: quiz.questions[0].id })) },
     },
+    { problem: 'a title shorter than two trimmed characters', payload: { ...quiz, careerTitle: ' X ' } },
     { problem: 'a different career', payload: { ...quiz, careerId: 'other-career' } },
   ])('rejects quiz responses containing $problem', async ({ payload }) => {
     const client = await import('../../../src/services/readinessClient');
@@ -170,6 +171,7 @@ describe('readiness assessment lifecycle', () => {
       problem: 'an unsafe discovery link',
       payload: { ...result, discoveryPlatforms: [{ ...result.discoveryPlatforms[0], url: 'http://example.com' }] },
     },
+    { problem: 'a title longer than 180 characters', payload: { ...result, careerTitle: 'a'.repeat(181) } },
     { problem: 'a different career', payload: { ...result, careerId: 'other-career' } },
   ])('preserves the saved evaluation when the response contains $problem', async ({ payload }) => {
     const client = await import('../../../src/services/readinessClient');

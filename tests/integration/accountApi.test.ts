@@ -4,6 +4,7 @@ import {
   fixtureProfile,
   fixtureTimestamp,
   generateReadinessPayload,
+  groqResponse,
   persistedPlan,
   quizModelOutput,
 } from '../fixtures/serverFixtures.js';
@@ -62,6 +63,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -177,6 +179,64 @@ describe('account entrypoint and repository with a fixture PostgreSQL adapter', 
     expect(changes[1][0]).toMatch(/INSERT INTO careeros_readiness_assessments/);
     expect(changes[1][1].slice(0, 2)).toEqual([signedInUser.id, career.id]);
     expect(JSON.parse(changes[1][1][2])).toEqual(readiness);
+  });
+
+  it('round-trips a 180-character readiness career title through Registered account sync', async () => {
+    vi.stubEnv('AI_PROVIDER', 'groq');
+    vi.stubEnv('GROQ_API_KEY', 'groq-fixture');
+    vi.stubEnv('GEMINI_API_KEY', '');
+    const { POST } = await import('../../api/career/readiness.js');
+    const { GET, PUT } = await import('../../api/account/state.js');
+    const { generateCareerReadinessQuiz, evaluateCareerReadinessAnswers } = await import('../../src/services/readinessClient');
+    const { fetchAuthenticatedAccountState, hydrateAccountStores } = await import('../../src/services/accountSync');
+    const { setActiveRegisteredUser } = await import('../../src/storage/accountScope');
+    const { clearAccountReadinessCache, loadReadinessResult } = await import('../../src/storage/readinessStorage');
+    setActiveRegisteredUser(signedInUser);
+
+    const provider = vi.fn().mockResolvedValueOnce(groqResponse(quizModelOutput))
+      .mockResolvedValueOnce(groqResponse(evaluationModelOutput));
+    let syncResponse: Promise<Response> | undefined;
+    vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+      if (input === '/api/career/readiness') return POST(new Request(origin + input, init));
+      if (input === '/api/account/state') {
+        if (init.method === 'PUT') {
+          syncResponse = PUT(write(JSON.parse(String(init.body))));
+          return syncResponse;
+        }
+        return GET(new Request(path, init));
+      }
+      if (new URL(input).hostname === 'api.groq.com') return provider();
+      throw new Error('Unexpected request in Registered readiness fixture.');
+    });
+
+    const career = { ...generateReadinessPayload.career, title: 'Research Engineer '.repeat(10).trim() + 's' };
+    expect(career.title).toHaveLength(180);
+    const options = { mode: 'personal' as const, profile: fixtureProfile, career, completedMilestoneTitles: [] };
+    const quiz = await generateCareerReadinessQuiz(options);
+    expect(quiz.careerTitle).toBe(career.title);
+    const result = await evaluateCareerReadinessAnswers({
+      ...options, quiz, answers: quiz.questions.map(({ id }) => ({ questionId: id, selectedIndex: 0 })),
+    });
+
+    expect((await syncResponse)?.status).toBe(200);
+    const insert = storage.transactionQuery.mock.calls.find(([sql]) => sql.includes('INSERT INTO careeros_readiness_assessments'));
+    expect(insert?.[1].slice(0, 2)).toEqual([signedInUser.id, career.id]);
+    const persistedResult = JSON.parse(insert?.[1][2]);
+    expect(persistedResult).toEqual(result);
+    expect(persistedResult.careerTitle).toBe(career.title);
+    storage.query.mockImplementation(async (sql: string, [userId]: string[]) => ({
+      rows: sql.includes('readiness_assessments') && userId === signedInUser.id
+        ? [{ career_id: career.id, result_json: persistedResult }]
+        : [],
+    }));
+
+    clearAccountReadinessCache(signedInUser.id);
+    expect(loadReadinessResult('personal', fixtureProfile.id, career.id)).toBeNull();
+    const account = await fetchAuthenticatedAccountState();
+    expect(account?.user).toEqual(signedInUser);
+    if (!account) throw new Error('Registered account state is missing.');
+    hydrateAccountStores(account.user.id, account.state);
+    expect(loadReadinessResult('personal', fixtureProfile.id, career.id)).toEqual(result);
   });
 
   it('denies unauthenticated reads and writes without contacting the database', async () => {

@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
+import { CAREER_TITLE_MAX_LENGTH, CAREER_TITLE_MIN_LENGTH } from '../src/types/careerIntelligence.js';
 
 export const StudentProfileInputSchema = z.object({
   id: z.string().trim().min(1).max(80),
@@ -74,9 +75,11 @@ export const StudentProfileInputSchema = z.object({
   updatedAt: z.string().max(64),
 });
 
+const careerTitleSchema = z.string().trim().min(CAREER_TITLE_MIN_LENGTH).max(CAREER_TITLE_MAX_LENGTH);
+
 export const CareerRecommendationSchema = z.object({
   id: z.string().trim().min(1).max(80),
-  title: z.string().trim().min(2).max(180),
+  title: careerTitleSchema,
   disciplineFit: z.string().trim().min(2).max(240),
   whyItSuitsYou: z.string().trim().min(10).max(1000),
   requiredSkills: z.array(z.string().trim().min(1).max(140)).min(3).max(10),
@@ -308,7 +311,7 @@ export const DiscoveryPlatformSchema = z.object({
 const PersistedReadinessResultSchema = z.object({
   schemaVersion: z.literal(1),
   careerId: z.string().trim().min(1).max(80),
-  careerTitle: z.string().trim().min(2).max(140),
+  careerTitle: careerTitleSchema,
   source: z.enum(['groq', 'gemini', 'sample-fallback']),
   modelUsed: z.string().max(120).optional(),
   evaluatedAt: z.string().max(64),
