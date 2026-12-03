@@ -60,3 +60,47 @@ test('keeps identical personal profile IDs isolated when the active Registered a
   expect(renders.filter((render) => render.owner === bob.id)).not.toContainEqual({ owner: bob.id, visibleCareer: plan.selectedCareerId });
   expect(fetch).not.toHaveBeenCalled();
 });
+
+const [firstCareer, secondCareer] = plan.recommendations;
+
+test.each([
+  {
+    scenario: 'a valid selection',
+    selectedCareerId: secondCareer.id,
+    recommendations: plan.recommendations,
+    expectedCareer: secondCareer,
+  },
+  {
+    scenario: 'a missing selection',
+    selectedCareerId: undefined,
+    recommendations: plan.recommendations,
+    expectedCareer: firstCareer,
+  },
+  {
+    scenario: 'an invalid selection',
+    selectedCareerId: 'unavailable-career',
+    recommendations: plan.recommendations,
+    expectedCareer: firstCareer,
+  },
+  {
+    scenario: 'no recommendations',
+    selectedCareerId: firstCareer.id,
+    recommendations: [],
+    expectedCareer: null,
+  },
+])('derives the active career for $scenario', async ({ selectedCareerId, recommendations, expectedCareer }) => {
+  const cachedPlan = { ...plan, selectedCareerId, recommendations };
+  localStorage.setItem(`careeros.v1.intelligence.account.${alice.id}`, JSON.stringify({
+    fingerprint: plan.profileFingerprint,
+    plansByCareerId: { [plan.selectedCareerId]: cachedPlan },
+  }));
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+
+  const { result } = renderHook(useActiveCareerIntelligence);
+
+  await waitFor(() => expect(result.current.plan).toMatchObject({ recommendations }));
+  expect(result.current.plan?.selectedCareerId).toBe(selectedCareerId);
+  expect(result.current.activeCareer).toEqual(expectedCareer);
+  expect(fetch).not.toHaveBeenCalled();
+});

@@ -7,6 +7,7 @@ export function RoadmapPage() {
   const {
     session,
     plan,
+    activeCareer,
     loading,
     error,
     fallbackNotice,
@@ -19,11 +20,6 @@ export function RoadmapPage() {
   useEffect(() => {
     document.title = 'Career Roadmap — CareerOS';
   }, []);
-
-  const activeCareer =
-    plan?.recommendations.find((rec) => rec.id === plan.selectedCareerId) ??
-    plan?.recommendations[0] ??
-    null;
 
   const completedCount = plan
     ? plan.roadmap.filter((m) => progress.completedMilestoneIds.includes(m.id)).length

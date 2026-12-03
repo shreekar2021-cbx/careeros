@@ -334,6 +334,10 @@ export function useActiveCareerIntelligence() {
   return {
     session,
     plan: safePlan,
+    activeCareer:
+      safePlan?.recommendations.find((rec) => rec.id === safePlan.selectedCareerId) ??
+      safePlan?.recommendations[0] ??
+      null,
     loading,
     error,
     fallbackNotice,

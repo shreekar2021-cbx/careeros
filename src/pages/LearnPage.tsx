@@ -8,6 +8,7 @@ export function LearnPage() {
   const {
     session,
     plan,
+    activeCareer,
     loading,
     error,
     fallbackNotice,
@@ -20,11 +21,6 @@ export function LearnPage() {
   useEffect(() => {
     document.title = 'Learning Resources — CareerOS';
   }, []);
-
-  const activeCareer =
-    plan?.recommendations.find((rec) => rec.id === plan.selectedCareerId) ??
-    plan?.recommendations[0] ??
-    null;
 
   const renderResourceCard = (resource: LearningResource, featured: boolean) => {
     const status = progress.resourceStatuses[resource.id] ?? 'not_started';

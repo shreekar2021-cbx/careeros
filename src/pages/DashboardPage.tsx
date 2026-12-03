@@ -8,6 +8,7 @@ export function DashboardPage() {
   const {
     session,
     plan,
+    activeCareer,
     loading,
     error,
     fallbackNotice,
@@ -55,11 +56,6 @@ export function DashboardPage() {
       </section>
     );
   }
-
-  const activeCareer =
-    plan?.recommendations.find((rec) => rec.id === plan.selectedCareerId) ??
-    plan?.recommendations[0] ??
-    null;
 
   const firstResource = plan?.firstLearningResource ?? null;
   const firstResourceStatus = firstResource

@@ -21,6 +21,7 @@ export function JobsPage() {
   const {
     session,
     plan,
+    activeCareer,
     loading,
     fallbackNotice,
     progress,
@@ -29,10 +30,6 @@ export function JobsPage() {
     switchToPersonal,
   } = useActiveCareerIntelligence();
 
-  const activeCareer =
-    plan?.recommendations.find((rec) => rec.id === plan.selectedCareerId) ??
-    plan?.recommendations[0] ??
-    null;
   const profileId = session.profile?.id;
   const careerId = activeCareer?.id;
   const assessmentKey = JSON.stringify([session.mode, session.accountUserId, profileId, careerId]);
