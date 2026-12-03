@@ -15,7 +15,8 @@ if (!availability.configured) {
     await ensureAuthAndAppSchema();
     console.log('CareerOS database schema is ready.');
   } catch (error) {
-    const code = (error as { code?: unknown } | null)?.code;
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
     const safeCode = typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? ` (${code})` : '';
     console.error(`CareerOS database migration failed${safeCode}.`);
     process.exitCode = 1;

@@ -1,8 +1,100 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRightIcon } from '../components/BrandMark';
+import { CareerSelectorSection } from '../components/dashboard/CareerSelectorSection';
 import { WorkspaceShell } from '../components/workspace/WorkspaceShell';
 import { useActiveCareerIntelligence } from '../hooks/useActiveCareerIntelligence';
+
+import type { LearningResource, ResourceProgressStatus } from '../types/careerIntelligence';
+
+const ROADMAP_PREVIEW_COUNT = 3;
+
+const RESOURCE_STATUS_LABELS: Record<ResourceProgressStatus, string> = {
+  completed: 'Completed',
+  in_progress: 'In progress',
+  not_started: 'Ready to start',
+};
+
+interface FirstLearningResourcePanelProps {
+  resource: LearningResource;
+  status: ResourceProgressStatus;
+  onUpdateStatus: (resourceId: string, status: ResourceProgressStatus) => void;
+}
+
+function FirstLearningResourcePanel({
+  resource,
+  status,
+  onUpdateStatus,
+}: FirstLearningResourcePanelProps) {
+  return (
+    <section className="first-resource-panel" aria-labelledby="first-resource-heading">
+      <div className="first-resource-panel__top">
+        <div>
+          <p className="ws-eyebrow ws-eyebrow--amber">
+            Start here · First free learning resource
+          </p>
+          <h2 id="first-resource-heading" className="first-resource-panel__title">
+            {resource.title}
+          </h2>
+          <p className="first-resource-panel__platform">
+            {resource.platform} · {resource.costLabel} · {resource.estimatedDuration}
+          </p>
+        </div>
+
+        <span className={`resource-status resource-status--${status}`}>
+          {RESOURCE_STATUS_LABELS[status]}
+        </span>
+      </div>
+
+      <p className="first-resource-panel__reason">{resource.reasonRecommended}</p>
+
+      <div className="first-resource-panel__skills">
+        <span className="career-detail-block__label">Skills covered</span>
+        <ul className="ws-tag-list">
+          {resource.skillsCovered.map((skill) => (
+            <li key={skill} className="ws-tag">
+              {skill}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="first-resource-panel__actions">
+        <a
+          href={resource.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="cta-button cta-button--primary"
+          onClick={() => {
+            if (status === 'not_started') {
+              onUpdateStatus(resource.id, 'in_progress');
+            }
+          }}
+        >
+          <span>Start Learning</span>
+          <span className="cta-button__arrow">↗</span>
+        </a>
+
+        <button
+          type="button"
+          className="cta-button cta-button--secondary"
+          onClick={() =>
+            onUpdateStatus(
+              resource.id,
+              status === 'completed' ? 'in_progress' : 'completed',
+            )
+          }
+        >
+          {status === 'completed' ? 'Completed ✓' : 'Mark as Completed'}
+        </button>
+
+        <Link to="/learn" className="ws-inline-link">
+          All learning resources →
+        </Link>
+      </div>
+    </section>
+  );
+}
 
 export function DashboardPage() {
   const {
@@ -18,9 +110,6 @@ export function DashboardPage() {
     updateResourceStatus,
     switchToPersonal,
   } = useActiveCareerIntelligence();
-
-  const careerSelectorId = useId();
-  const [focusedCareerId, setFocusedCareerId] = useState<string | null>(null);
 
   useEffect(() => {
     document.title =
@@ -60,21 +149,16 @@ export function DashboardPage() {
     );
   }
 
-  const tabId = (index: number) => `${careerSelectorId}-tab-${index}`;
-  const panelId = (index: number) => `${careerSelectorId}-panel-${index}`;
-  const activeCareerIndex = plan && activeCareer ? plan.recommendations.indexOf(activeCareer) : -1;
-  const tabStopCareerId = plan?.recommendations.some(({ id }) => id === focusedCareerId)
-    ? focusedCareerId
-    : activeCareer?.id;
-
   const firstResource = plan?.firstLearningResource ?? null;
   const firstResourceStatus = firstResource
     ? progress.resourceStatuses[firstResource.id] ?? 'not_started'
     : 'not_started';
-
   const completedMilestoneCount = plan
     ? plan.roadmap.filter((m) => progress.completedMilestoneIds.includes(m.id)).length
     : 0;
+  const firstIncompleteId = plan?.roadmap.find(
+    (m) => !progress.completedMilestoneIds.includes(m.id),
+  )?.id;
 
   return (
     <WorkspaceShell
@@ -135,194 +219,21 @@ export function DashboardPage() {
 
         {plan && activeCareer && (
           <div className="overview-stack">
-            {/* 1. Three Recommended Careers Selector */}
-            <section className="overview-section" aria-label="Recommended career options">
-              <div className="overview-section__head">
-                <h2 className="ws-section-label">Recommended career directions (select to switch roadmap)</h2>
-                {loading && <span className="ws-updating-label">Updating roadmap…</span>}
-              </div>
+            <CareerSelectorSection
+              plan={plan}
+              activeCareer={activeCareer}
+              loading={loading}
+              onSelectCareer={selectCareer}
+            />
 
-              <div
-                className="career-selector-grid"
-                role="tablist"
-                aria-label="Career recommendations"
-                onBlur={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) setFocusedCareerId(null);
-                }}
-              >
-                {plan.recommendations.map((rec, idx) => {
-                  const isSelected = rec.id === activeCareer.id;
-                  return (
-                    <button
-                      key={rec.id}
-                      type="button"
-                      role="tab"
-                      id={tabId(idx)}
-                      aria-controls={panelId(idx)}
-                      aria-selected={isSelected}
-                      aria-disabled={loading || undefined}
-                      tabIndex={rec.id === tabStopCareerId ? 0 : -1}
-                      className={`career-tab${isSelected ? ' career-tab--selected' : ''}`}
-                      onFocus={() => setFocusedCareerId(rec.id)}
-                      onKeyDown={(event) => {
-                        if (
-                          (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') ||
-                          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-                        ) return;
-
-                        event.preventDefault();
-                        const direction = event.key === 'ArrowLeft' ? -1 : 1;
-                        const count = plan.recommendations.length;
-                        const nextIndex = (idx + direction + count) % count;
-                        event.currentTarget.ownerDocument.getElementById(tabId(nextIndex))?.focus();
-                      }}
-                      onClick={() => {
-                        if (!loading) selectCareer(rec.id);
-                      }}
-                    >
-                      <span className="career-tab__index">0{idx + 1}</span>
-                      <span className="career-tab__title">{rec.title}</span>
-                      <span className="career-tab__fit">{rec.disciplineFit}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {plan.recommendations.map((rec, idx) => rec.id !== activeCareer.id && (
-                <div key={rec.id} id={panelId(idx)} role="tabpanel" aria-labelledby={tabId(idx)} hidden />
-              ))}
-              <div
-                className="career-detail-panel"
-                id={panelId(activeCareerIndex)}
-                role="tabpanel"
-                aria-labelledby={tabId(activeCareerIndex)}
-                tabIndex={0}
-              >
-                <div className="career-detail-panel__header">
-                  <div>
-                    <p className="ws-eyebrow">Active career path</p>
-                    <h3 className="career-detail-panel__title">{activeCareer.title}</h3>
-                  </div>
-                  <span className="career-detail-panel__fit">{activeCareer.disciplineFit}</span>
-                </div>
-
-                <div className="career-detail-grid">
-                  <div className="career-detail-block">
-                    <h4 className="career-detail-block__label">Why this suits you</h4>
-                    <p className="career-detail-block__text">{activeCareer.whyItSuitsYou}</p>
-                  </div>
-
-                  <div className="career-detail-block">
-                    <h4 className="career-detail-block__label">Recommended path</h4>
-                    <p className="career-detail-block__text">
-                      {plan.recommendedCareerPathSummary}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="next-step-callout">
-                  <span className="next-step-callout__label">Immediate next step</span>
-                  <p className="next-step-callout__text">{plan.immediateNextStep}</p>
-                </div>
-
-                <div className="career-meta-split">
-                  <div>
-                    <h4 className="career-detail-block__label">Required skills</h4>
-                    <ul className="ws-tag-list">
-                      {activeCareer.requiredSkills.map((skill) => (
-                        <li key={skill} className="ws-tag">
-                          {skill}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div>
-                    <h4 className="career-detail-block__label">Qualifications & trajectory</h4>
-                    <p className="career-detail-block__text">{activeCareer.qualifications}</p>
-                    <p className="career-detail-block__subtext">{activeCareer.outlookSummary}</p>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            {/* 2. Primary Product Feature: First Genuinely Free Learning Resource */}
             {firstResource && (
-              <section className="first-resource-panel" aria-labelledby="first-resource-heading">
-                <div className="first-resource-panel__top">
-                  <div>
-                    <p className="ws-eyebrow ws-eyebrow--amber">
-                      Start here · First free learning resource
-                    </p>
-                    <h2 id="first-resource-heading" className="first-resource-panel__title">
-                      {firstResource.title}
-                    </h2>
-                    <p className="first-resource-panel__platform">
-                      {firstResource.platform} · {firstResource.costLabel} · {firstResource.estimatedDuration}
-                    </p>
-                  </div>
-
-                  <span className={`resource-status resource-status--${firstResourceStatus}`}>
-                    {firstResourceStatus === 'completed'
-                      ? 'Completed'
-                      : firstResourceStatus === 'in_progress'
-                        ? 'In progress'
-                        : 'Ready to start'}
-                  </span>
-                </div>
-
-                <p className="first-resource-panel__reason">{firstResource.reasonRecommended}</p>
-
-                <div className="first-resource-panel__skills">
-                  <span className="career-detail-block__label">Skills covered</span>
-                  <ul className="ws-tag-list">
-                    {firstResource.skillsCovered.map((skill) => (
-                      <li key={skill} className="ws-tag">
-                        {skill}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="first-resource-panel__actions">
-                  <a
-                    href={firstResource.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="cta-button cta-button--primary"
-                    onClick={() => {
-                      if (firstResourceStatus === 'not_started') {
-                        updateResourceStatus(firstResource.id, 'in_progress');
-                      }
-                    }}
-                  >
-                    <span>Start Learning</span>
-                    <span className="cta-button__arrow">↗</span>
-                  </a>
-
-                  <button
-                    type="button"
-                    className="cta-button cta-button--secondary"
-                    onClick={() =>
-                      updateResourceStatus(
-                        firstResource.id,
-                        firstResourceStatus === 'completed' ? 'in_progress' : 'completed',
-                      )
-                    }
-                  >
-                    {firstResourceStatus === 'completed'
-                      ? 'Completed ✓'
-                      : 'Mark as Completed'}
-                  </button>
-
-                  <Link to="/learn" className="ws-inline-link">
-                    All learning resources →
-                  </Link>
-                </div>
-              </section>
+              <FirstLearningResourcePanel
+                resource={firstResource}
+                status={firstResourceStatus}
+                onUpdateStatus={updateResourceStatus}
+              />
             )}
 
-            {/* 3. Concise Roadmap Preview Strip */}
             <section className="overview-section" aria-label="Roadmap preview">
               <div className="overview-section__head">
                 <h2 className="ws-section-label">
@@ -334,11 +245,8 @@ export function DashboardPage() {
               </div>
 
               <ol className="roadmap-preview-list">
-                {plan.roadmap.slice(0, 3).map((milestone) => {
+                {plan.roadmap.slice(0, ROADMAP_PREVIEW_COUNT).map((milestone) => {
                   const isDone = progress.completedMilestoneIds.includes(milestone.id);
-                  const firstIncompleteId = plan.roadmap.find(
-                    (m) => !progress.completedMilestoneIds.includes(m.id),
-                  )?.id;
                   const isCurrent = !isDone && milestone.id === firstIncompleteId;
 
                   return (
@@ -369,7 +277,6 @@ export function DashboardPage() {
               </ol>
             </section>
 
-            {/* 4. Internship & Job Readiness Entry */}
             <section className="dashboard-foundation-note" aria-label="Readiness evaluation">
               <div className="overview-section__head">
                 <h2 className="dashboard-foundation-note__title">
@@ -380,7 +287,7 @@ export function DashboardPage() {
                 </Link>
               </div>
               <p className="dashboard-foundation-note__copy">
-                Benchmark your applied domain reasoning for {activeCareer?.title ?? 'this path'}, uncover specific skill gaps, and get concrete preparation tasks alongside real internship portals.
+                Benchmark your applied domain reasoning for {activeCareer.title}, uncover specific skill gaps, and get concrete preparation tasks alongside real internship portals.
               </p>
             </section>
           </div>

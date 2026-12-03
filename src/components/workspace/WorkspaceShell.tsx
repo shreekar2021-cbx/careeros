@@ -22,6 +22,95 @@ const WORKSPACE_TABS = [
   { to: '/profile', label: 'My Profile' },
 ] as const;
 
+function formatPlanSourceLabel(plan: CareerIntelligencePlan | null): string | null {
+  if (!plan) return null;
+  if (plan.source === 'sample-fallback') return 'Sample Offline Plan';
+  const modelSuffix = plan.modelUsed ? ` · ${plan.modelUsed}` : '';
+  if (plan.source === 'groq') return `Groq${modelSuffix}`;
+  if (plan.source === 'gemini') return `Gemini${modelSuffix}`;
+  return null;
+}
+
+function formatWorkspaceModeLabel(
+  session: ActiveDashboardSession,
+  userName: string | undefined,
+): string {
+  if (session.mode === 'demo') {
+    return `Demo · ${session.demoPersonaTitle ?? 'Student Preview'}`;
+  }
+  if (session.accessMode === 'registered' && userName) {
+    return `Registered · ${userName}`;
+  }
+  return 'Guest Mode · Local Progress';
+}
+
+interface WorkspaceContextActionsProps {
+  hasProfile: boolean;
+  hasPersonalProfile: boolean;
+  isDemo: boolean;
+  hasUser: boolean;
+  loading: boolean;
+  onRegenerate: () => void;
+  onSwitchToPersonal: () => void;
+  onSignOut: () => void;
+}
+
+function WorkspaceContextActions({
+  hasProfile,
+  hasPersonalProfile,
+  isDemo,
+  hasUser,
+  loading,
+  onRegenerate,
+  onSwitchToPersonal,
+  onSignOut,
+}: WorkspaceContextActionsProps) {
+  return (
+    <div className="ws-context-actions">
+      {hasProfile && (
+        <button
+          type="button"
+          className="ws-text-action"
+          onClick={onRegenerate}
+          disabled={loading}
+        >
+          {loading ? 'Analyzing…' : 'Regenerate'}
+        </button>
+      )}
+      {!isDemo && !hasUser && (
+        <Link to="/auth?mode=register" className="ws-text-action ws-text-action--accent">
+          Save to account
+        </Link>
+      )}
+      {!isDemo && hasUser && (
+        <button type="button" className="ws-text-action" onClick={onSignOut}>
+          Sign out
+        </button>
+      )}
+      {isDemo && (
+        <>
+          <Link to="/demo" className="ws-text-action">
+            Switch demo
+          </Link>
+          {hasPersonalProfile ? (
+            <button
+              type="button"
+              className="ws-text-action"
+              onClick={onSwitchToPersonal}
+            >
+              {hasUser ? 'Return to account' : 'Use guest profile'}
+            </button>
+          ) : (
+            <Link to="/onboarding" className="ws-text-action ws-text-action--accent">
+              Start guest assessment
+            </Link>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function WorkspaceShell({
   session,
   plan,
@@ -33,21 +122,8 @@ export function WorkspaceShell({
 }: WorkspaceShellProps) {
   const { user, signOutAccount } = useAuth();
   const isDemo = session.mode === 'demo';
-  const isRegistered = session.accessMode === 'registered' && Boolean(user);
-  const sourceLabel =
-    plan?.source === 'groq'
-      ? `Groq${plan.modelUsed ? ` · ${plan.modelUsed}` : ''}`
-      : plan?.source === 'gemini'
-        ? `Gemini${plan.modelUsed ? ` · ${plan.modelUsed}` : ''}`
-        : plan?.source === 'sample-fallback'
-          ? 'Sample Offline Plan'
-          : null;
-
-  const modeLabel = isDemo
-    ? `Demo · ${session.demoPersonaTitle ?? 'Student Preview'}`
-    : isRegistered
-      ? `Registered · ${user?.name}`
-      : 'Guest Mode · Local Progress';
+  const sourceLabel = formatPlanSourceLabel(plan);
+  const modeLabel = formatWorkspaceModeLabel(session, user?.name);
 
   return (
     <div className="ws-shell">
@@ -67,52 +143,16 @@ export function WorkspaceShell({
           )}
         </div>
 
-        <div className="ws-context-actions">
-          {session.profile && (
-            <button
-              type="button"
-              className="ws-text-action"
-              onClick={onRegenerate}
-              disabled={loading}
-            >
-              {loading ? 'Analyzing…' : 'Regenerate'}
-            </button>
-          )}
-          {!isDemo && !user && (
-            <Link to="/auth?mode=register" className="ws-text-action ws-text-action--accent">
-              Save to account
-            </Link>
-          )}
-          {!isDemo && user && (
-            <button
-              type="button"
-              className="ws-text-action"
-              onClick={() => void signOutAccount()}
-            >
-              Sign out
-            </button>
-          )}
-          {isDemo && (
-            <>
-              <Link to="/demo" className="ws-text-action">
-                Switch demo
-              </Link>
-              {session.hasPersonalProfile ? (
-                <button
-                  type="button"
-                  className="ws-text-action"
-                  onClick={onSwitchToPersonal}
-                >
-                  {user ? 'Return to account' : 'Use guest profile'}
-                </button>
-              ) : (
-                <Link to="/onboarding" className="ws-text-action ws-text-action--accent">
-                  Start guest assessment
-                </Link>
-              )}
-            </>
-          )}
-        </div>
+        <WorkspaceContextActions
+          hasProfile={Boolean(session.profile)}
+          hasPersonalProfile={session.hasPersonalProfile}
+          isDemo={isDemo}
+          hasUser={Boolean(user)}
+          loading={loading}
+          onRegenerate={onRegenerate}
+          onSwitchToPersonal={onSwitchToPersonal}
+          onSignOut={() => void signOutAccount()}
+        />
       </div>
 
       <nav className="ws-nav" aria-label="CareerOS Workspace">

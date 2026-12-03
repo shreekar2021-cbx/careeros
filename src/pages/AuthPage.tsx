@@ -6,6 +6,82 @@ import { loadGuestCompletedProfile } from '../storage/profileStorage';
 
 type AuthFormMode = 'sign-in' | 'register';
 
+const MIN_NAME_LENGTH = 2;
+const MIN_PASSWORD_LENGTH = 8;
+
+function validateAuthCredentials(
+  mode: AuthFormMode,
+  name: string,
+  email: string,
+  password: string,
+): string | null {
+  if (mode === 'register' && name.trim().length < MIN_NAME_LENGTH) {
+    return 'Enter your name so CareerOS can personalize your account workspace.';
+  }
+  if (!email.trim() || !email.includes('@')) {
+    return 'Enter a valid email address.';
+  }
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters long.`;
+  }
+  return null;
+}
+
+function getSubmitButtonLabel(mode: AuthFormMode, submitting: boolean): string {
+  if (mode === 'register') {
+    return submitting ? 'Creating account…' : 'Create Account';
+  }
+  return submitting ? 'Signing in…' : 'Sign In';
+}
+
+interface SignedInAccountViewProps {
+  user: { name: string; email: string };
+  onSignOut: () => void;
+}
+
+function SignedInAccountView({ user, onSignOut }: SignedInAccountViewProps) {
+  return (
+    <section className="auth-shell" aria-labelledby="auth-heading">
+      <header className="auth-header">
+        <p className="onboarding-eyebrow">Registered Mode</p>
+        <h1
+          id="auth-heading"
+          data-route-heading="true"
+          tabIndex={-1}
+          className="q-title"
+        >
+          Signed in as {user.name}.
+        </h1>
+        <p className="q-subtitle">
+          {user.email} — Your profile, career roadmap, learning status, and readiness
+          assessments sync to your account database automatically.
+        </p>
+      </header>
+
+      <div className="auth-card">
+        <div className="auth-actions">
+          <Link to="/dashboard" className="cta-button cta-button--primary">
+            <span>Open Workspace</span>
+            <span className="cta-button__arrow">
+              <ArrowRightIcon />
+            </span>
+          </Link>
+          <Link to="/onboarding" className="cta-button cta-button--secondary">
+            <span>Update Onboarding</span>
+          </Link>
+          <button
+            type="button"
+            className="nav-ghost-button"
+            onClick={onSignOut}
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function AuthPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -42,16 +118,9 @@ export function AuthPage() {
     e.preventDefault();
     setError(null);
 
-    if (mode === 'register' && name.trim().length < 2) {
-      setError('Enter your name so CareerOS can personalize your account workspace.');
-      return;
-    }
-    if (!email.trim() || !email.includes('@')) {
-      setError('Enter a valid email address.');
-      return;
-    }
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    const validationError = validateAuthCredentials(mode, name, email, password);
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
@@ -80,44 +149,10 @@ export function AuthPage() {
 
   if (authChecked && user) {
     return (
-      <section className="auth-shell" aria-labelledby="auth-heading">
-        <header className="auth-header">
-          <p className="onboarding-eyebrow">Registered Mode</p>
-          <h1
-            id="auth-heading"
-            data-route-heading="true"
-            tabIndex={-1}
-            className="q-title"
-          >
-            Signed in as {user.name}.
-          </h1>
-          <p className="q-subtitle">
-            {user.email} — Your profile, career roadmap, learning status, and readiness
-            assessments sync to your account database automatically.
-          </p>
-        </header>
-
-        <div className="auth-card">
-          <div className="auth-actions">
-            <Link to="/dashboard" className="cta-button cta-button--primary">
-              <span>Open Workspace</span>
-              <span className="cta-button__arrow">
-                <ArrowRightIcon />
-              </span>
-            </Link>
-            <Link to="/onboarding" className="cta-button cta-button--secondary">
-              <span>Update Onboarding</span>
-            </Link>
-            <button
-              type="button"
-              className="nav-ghost-button"
-              onClick={() => void signOutAccount()}
-            >
-              Sign out
-            </button>
-          </div>
-        </div>
-      </section>
+      <SignedInAccountView
+        user={user}
+        onSignOut={() => void signOutAccount()}
+      />
     );
   }
 
@@ -258,15 +293,7 @@ export function AuthPage() {
               className="cta-button cta-button--primary"
               disabled={submitting}
             >
-              <span>
-                {submitting
-                  ? mode === 'register'
-                    ? 'Creating account…'
-                    : 'Signing in…'
-                  : mode === 'register'
-                    ? 'Create Account'
-                    : 'Sign In'}
-              </span>
+              <span>{getSubmitButtonLabel(mode, submitting)}</span>
               <span className="cta-button__arrow">
                 <ArrowRightIcon />
               </span>

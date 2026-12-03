@@ -54,6 +54,23 @@ interface AuthContextValue {
   refreshAccountSession: () => Promise<void>;
 }
 
+async function syncGuestProfileAfterSignUp(
+  loaded: { user: AuthenticatedAccountUser; state: PersistedAccountStatePayload },
+  revision: number,
+  isCurrentRevision: (rev: number) => boolean,
+): Promise<{ user: AuthenticatedAccountUser; state: PersistedAccountStatePayload } | null> {
+  const migration = buildGuestMigrationPatch();
+  if (!migration) return loaded;
+
+  const pushed = await syncRegisteredAccountPatch(migration);
+  if (!isCurrentRevision(revision)) return null;
+  if (!pushed) return loaded;
+
+  const reloaded = await fetchAuthenticatedAccountState();
+  if (!isCurrentRevision(revision)) return null;
+  return reloaded ?? loaded;
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -231,30 +248,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           };
         }
 
-        applyServerState(loaded.user, loaded.state, true);
-
+        let finalLoaded = loaded;
         if (options.carryForwardGuest && !loaded.state.profile) {
-          const migration = buildGuestMigrationPatch();
-          if (migration) {
-            const pushed = await syncRegisteredAccountPatch(migration);
-            if (revision !== sessionRevision.current) return { ok: false };
-            if (pushed) {
-              const reloaded = await fetchAuthenticatedAccountState();
-              if (revision !== sessionRevision.current) return { ok: false };
-              if (reloaded) {
-                applyServerState(reloaded.user, reloaded.state, true);
-                return {
-                  ok: true,
-                  hasSavedProfile: Boolean(reloaded.state.profile),
-                };
-              }
-            }
-          }
+          const migrated = await syncGuestProfileAfterSignUp(
+            loaded,
+            revision,
+            (rev) => rev === sessionRevision.current,
+          );
+          if (!migrated) return { ok: false };
+          finalLoaded = migrated;
         }
 
+        applyServerState(finalLoaded.user, finalLoaded.state, true);
         return {
           ok: true,
-          hasSavedProfile: Boolean(loaded.state.profile),
+          hasSavedProfile: Boolean(finalLoaded.state.profile),
         };
       } catch (err) {
         return {

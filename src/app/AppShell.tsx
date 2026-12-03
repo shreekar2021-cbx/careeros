@@ -16,6 +16,21 @@ const DEFAULT_CLEARING_BOUNDS: ClearingBoundsNdc = {
   halfHeight: 0.34,
 };
 
+const MIN_CLEARING_PAD_X_PX = 24;
+const MIN_CLEARING_PAD_Y_PX = 28;
+const CLEARING_PAD_VIEWPORT_RATIO = 0.04;
+const MAX_CLEARING_HALF_NDC = 0.95;
+
+const LANDING_INTENSITY = 1.0;
+const DEMO_INTENSITY = 0.30;
+const WORKSPACE_INTENSITY = 0.18;
+
+function getRouteIntensity(pathname: string): number {
+  if (pathname === '/') return LANDING_INTENSITY;
+  if (pathname === '/demo') return DEMO_INTENSITY;
+  return WORKSPACE_INTENSITY;
+}
+
 function getSystemReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -47,22 +62,23 @@ export function AppShell({ children }: AppShellProps) {
 
   const measureClearingBounds = useCallback(() => {
     const main = mainRef.current;
-    const contentBlock = main?.firstElementChild as HTMLElement | null;
+    const firstChild = main?.firstElementChild;
+    const contentBlock = firstChild instanceof HTMLElement ? firstChild : null;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     if (!contentBlock || vw <= 0 || vh <= 0) return;
 
     const rect = contentBlock.getBoundingClientRect();
-    const padX = Math.max(24, vw * 0.04);
-    const padY = Math.max(28, vh * 0.04);
+    const padX = Math.max(MIN_CLEARING_PAD_X_PX, vw * CLEARING_PAD_VIEWPORT_RATIO);
+    const padY = Math.max(MIN_CLEARING_PAD_Y_PX, vh * CLEARING_PAD_VIEWPORT_RATIO);
 
     const centerPxX = rect.left + rect.width / 2;
     const centerPxY = rect.top + rect.height / 2;
 
     const ndcCenterX = (centerPxX / vw) * 2 - 1;
     const ndcCenterY = -((centerPxY / vh) * 2 - 1);
-    const halfWidth = Math.min(0.95, ((rect.width + padX * 2) / vw));
-    const halfHeight = Math.min(0.95, ((rect.height + padY * 2) / vh));
+    const halfWidth = Math.min(MAX_CLEARING_HALF_NDC, (rect.width + padX * 2) / vw);
+    const halfHeight = Math.min(MAX_CLEARING_HALF_NDC, (rect.height + padY * 2) / vh);
 
     setClearingBounds({
       centerX: ndcCenterX,
@@ -99,8 +115,7 @@ export function AppShell({ children }: AppShellProps) {
   }, [pathname, measureClearingBounds]);
 
   const isPaused = manualPaused ?? osReducedMotion;
-  const isLanding = pathname === '/';
-  const intensity = isLanding ? 1.0 : pathname === '/demo' ? 0.30 : 0.18;
+  const intensity = getRouteIntensity(pathname);
 
   const handleToggleMotion = () => {
     setManualPaused((prev) => {
