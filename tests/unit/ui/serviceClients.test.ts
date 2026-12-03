@@ -10,7 +10,7 @@ import {
 import { resolveCareerIntelligence } from '../../../src/services/careerIntelligenceClient';
 import { evaluateCareerReadinessAnswers, generateCareerReadinessQuiz } from '../../../src/services/readinessClient';
 import { setActiveRegisteredUser } from '../../../src/storage/accountScope';
-import { loadCachedCareerPlan } from '../../../src/storage/careerIntelligenceStorage';
+import { clearScopedCareerCache, loadCachedCareerPlan } from '../../../src/storage/careerIntelligenceStorage';
 import { loadReadinessResult } from '../../../src/storage/readinessStorage';
 import { personalProfile, planFor } from '../frontend/fixtures';
 
@@ -28,6 +28,11 @@ afterEach(() => {
 });
 
 describe('career client', () => {
+  beforeEach(() => {
+    // The plan cache also lives in memory, outside localStorage.
+    clearScopedCareerCache('personal', personalProfile().id);
+  });
+
   it('caches the validated live plan and skips the provider on subsequent visits', async () => {
     const profile = personalProfile();
     const plan = { ...planFor(profile), source: 'groq' as const };
