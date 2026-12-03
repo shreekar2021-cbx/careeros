@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BetterAuthOptions } from 'better-auth';
 
 const { schemaRunner, pool } = vi.hoisted(() => ({
@@ -33,6 +33,12 @@ vi.mock('../../server/rateLimiter.js', async (importOriginal) => ({
   consumeRateLimit: async () => ({ allowed: true, retryAfterSeconds: 0 }),
 }));
 
+function unexpectedGeminiClient() {
+  throw new Error('Unexpected Gemini client in auth integration tests.');
+}
+
+vi.mock('@google/genai', () => ({ GoogleGenAI: unexpectedGeminiClient }));
+
 const origin = 'https://careeros.test';
 const account = {
   name: 'CareerOS Test Student',
@@ -60,6 +66,11 @@ function extractSessionCookie(response: Response): string {
   expect(cookie).toContain('SameSite=Lax');
   return cookie!.split(';')[0];
 }
+
+beforeAll(async () => {
+  // Initialize the shared SDK fixture once. Each case still reloads the route and auth instance.
+  await import('better-auth');
+});
 
 beforeEach(() => {
   vi.resetModules();

@@ -11,6 +11,19 @@ import {
 
 const { verifyUrl } = vi.hoisted(() => ({ verifyUrl: vi.fn() }));
 
+vi.mock('better-auth', () => ({
+  betterAuth: () => { throw new Error('Unexpected auth instance in career API tests.'); },
+}));
+vi.mock('better-auth/db/migration', () => ({
+  getMigrations: () => { throw new Error('Unexpected auth migration in career API tests.'); },
+}));
+
+function unexpectedGeminiClient() {
+  throw new Error('Unexpected Gemini client in Groq-only career API tests.');
+}
+
+vi.mock('@google/genai', () => ({ GoogleGenAI: unexpectedGeminiClient }));
+
 vi.mock('../../server/resourceReachability.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../server/resourceReachability.js')>(),
   isUrlLiveReachable: verifyUrl,
