@@ -9,9 +9,6 @@ import {
   sanitizeSchemaForStrictJson,
   serializePromptData,
   stripJsonFence,
-  type ActiveAiProvider,
-  type AiRuntimeConfig,
-  type ConfiguredAiProvider,
 } from './aiProviderClient.js';
 import { isUrlLiveReachable } from './resourceReachability.js';
 import {
@@ -31,9 +28,6 @@ export {
   sanitizeSchemaForStrictJson,
   serializePromptData,
   stripJsonFence,
-  type ActiveAiProvider,
-  type AiRuntimeConfig,
-  type ConfiguredAiProvider,
 };
 
 const SYSTEM_INSTRUCTION = `You are CareerOS, a calm, authoritative career intelligence advisor.

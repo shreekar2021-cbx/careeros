@@ -10,8 +10,8 @@ import { loadLocalEnvFile } from './env.js';
 
 export { sanitizeSchemaForStrictJson, serializePromptData, stripJsonFence };
 
-export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
-export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
+const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
 const GEMINI_FALLBACK_MODELS = ['gemini-4-carbon', 'gemini-4-neon'] as const;
 
 const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';

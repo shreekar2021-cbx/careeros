@@ -2,15 +2,13 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import {
-  OnboardingStepContent,
-  type PendingCustomInputs,
-} from '../../../src/components/onboarding/OnboardingStepContent';
+import { OnboardingStepContent } from '../../../src/components/onboarding/OnboardingStepContent';
 import {
   commitPendingForStep,
   computeAdvanceDraft,
   computeBackDraft,
   computeSkipOptionalDraft,
+  type PendingCustomInputs,
 } from '../../../src/components/onboarding/onboardingHelpers';
 import { createEmptyPersonalProfile } from '../../../src/storage/profileStorage';
 import type { StudentProfile } from '../../../src/types/studentProfile';

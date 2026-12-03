@@ -12,13 +12,6 @@ import {
 } from './steps/AspirationsPaceSteps';
 import { InterestsStep, SkillsStep } from './steps/InterestsSkillsSteps';
 
-export {
-  commitPendingInterest,
-  commitPendingPriority,
-  commitPendingSkill,
-  type PendingCustomInputs,
-} from './onboardingHelpers';
-
 const ONBOARDING_STEP_COMPONENTS: readonly ComponentType<OnboardingStepProps>[] = [
   EducationLevelStep,
   AcademicDisciplineStep,

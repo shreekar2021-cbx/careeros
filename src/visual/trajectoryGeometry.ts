@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export const TOTAL_PARTICLES = 3400;
+const TOTAL_PARTICLES = 3400;
 export const REDUCED_DRAW_COUNT = 1850;
 
 const TRAJECTORY_SEED = 20261202;

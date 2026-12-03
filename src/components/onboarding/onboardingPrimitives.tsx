@@ -14,7 +14,7 @@ export function getStepAriaIds(stepIndex: number, validationError: string | null
   };
 }
 
-export function handleEnterAdvance(
+function handleEnterAdvance(
   event: KeyboardEvent<HTMLInputElement>,
   onAdvance: () => void,
 ): void {
@@ -95,7 +95,7 @@ export function StepFieldset({
   );
 }
 
-export interface RadioChoiceItem<T extends string> {
+interface RadioChoiceItem<T extends string> {
   value: T;
   label: string;
   hint?: string;
