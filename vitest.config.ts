@@ -12,6 +12,12 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}', 'server/**/*.ts', 'api/**/*.ts'],
       exclude: ['**/*.d.ts'],
       reporter: ['text', 'html', 'json-summary'],
+      thresholds: {
+        statements: 88,
+        branches: 80,
+        functions: 88,
+        lines: 90,
+      },
     },
   },
 });
