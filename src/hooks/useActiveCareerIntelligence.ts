@@ -266,19 +266,23 @@ export function useActiveCareerIntelligence() {
     });
   }, [loadForSession, plan, session]);
 
-  const handleToggleMilestone = useCallback(
-    (milestoneId: string) => {
+  const updateProgress = useCallback(
+    (mutate: (
+      mode: ActiveDashboardSession['mode'],
+      profileId: string,
+      fingerprint: string,
+      careerId: string,
+    ) => CareerProgressState) => {
       const currentKey = getSessionOwnerKey(session);
       if (!session.profile || !plan || planOwnerKey !== currentKey) return;
       const fingerprint = computeClientProfileFingerprint(session.profile);
       if (plan.profileFingerprint !== fingerprint) return;
 
-      const updated = toggleMilestoneCompletion(
+      const updated = mutate(
         session.mode,
         session.profile.id,
         plan.profileFingerprint,
         plan.selectedCareerId,
-        milestoneId,
       );
       setProgress(updated);
       if (session.accessMode === 'registered') {
@@ -294,33 +298,16 @@ export function useActiveCareerIntelligence() {
     [plan, planOwnerKey, session],
   );
 
-  const handleUpdateResourceStatus = useCallback(
-    (resourceId: string, status: ResourceProgressStatus) => {
-      const currentKey = getSessionOwnerKey(session);
-      if (!session.profile || !plan || planOwnerKey !== currentKey) return;
-      const fingerprint = computeClientProfileFingerprint(session.profile);
-      if (plan.profileFingerprint !== fingerprint) return;
+  const handleToggleMilestone = useCallback(
+    (milestoneId: string) =>
+      updateProgress((...args) => toggleMilestoneCompletion(...args, milestoneId)),
+    [updateProgress],
+  );
 
-      const updated = setResourceStatus(
-        session.mode,
-        session.profile.id,
-        plan.profileFingerprint,
-        plan.selectedCareerId,
-        resourceId,
-        status,
-      );
-      setProgress(updated);
-      if (session.accessMode === 'registered') {
-        const key = getRegisteredProgressKey(
-          plan.profileFingerprint,
-          plan.selectedCareerId,
-        );
-        void syncRegisteredAccountPatch({
-          progressByCareerId: { [key]: updated },
-        });
-      }
-    },
-    [plan, planOwnerKey, session],
+  const handleUpdateResourceStatus = useCallback(
+    (resourceId: string, status: ResourceProgressStatus) =>
+      updateProgress((...args) => setResourceStatus(...args, resourceId, status)),
+    [updateProgress],
   );
 
   const switchToPersonal = useCallback(() => {

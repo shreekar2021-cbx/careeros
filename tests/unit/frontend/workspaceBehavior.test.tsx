@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useActiveCareerIntelligence } from '../../../src/hooks/useActiveCareerIntelligence';
 import { clearAccountStores, hydrateAccountStores } from '../../../src/services/accountSync';
 import { setActiveRegisteredUser } from '../../../src/storage/accountScope';
+import { loadPersonalCacheForSync } from '../../../src/storage/careerIntelligenceStorage';
 import { activatePersonalSession } from '../../../src/storage/profileStorage';
 import { personalProfile, planFor } from './fixtures';
 
@@ -25,6 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setActiveRegisteredUser(null);
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -103,4 +105,105 @@ test.each([
   expect(result.current.plan?.selectedCareerId).toBe(selectedCareerId);
   expect(result.current.activeCareer).toEqual(expectedCareer);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+const milestoneId = plan.roadmap[0].id;
+const resourceId = plan.firstLearningResource.id;
+
+test('blocks both progress mutations while the loaded plan belongs to another account', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const renders: Array<ReturnType<typeof useActiveCareerIntelligence>> = [];
+  const { result } = renderHook(() => {
+    const workspace = useActiveCareerIntelligence();
+    renders.push(workspace);
+    return workspace;
+  });
+  await waitFor(() => expect(result.current.plan?.selectedCareerId).toBe(plan.selectedCareerId));
+
+  await act(async () => {
+    hydrateAccountStores(bob.id, { profile, plans: [alternate], activeCareerId: alternate.selectedCareerId, progressByCareerId: {}, readinessByCareerId: {}, updatedAt: profile.updatedAt });
+    setActiveRegisteredUser(bob);
+  });
+  await waitFor(() => expect(result.current.plan?.selectedCareerId).toBe(alternate.selectedCareerId));
+
+  const transition = renders.find((workspace) => workspace.session.accountUserId === bob.id);
+  if (!transition) throw new Error('Expected a render during the account switch.');
+  expect(transition.session.profile?.id).toBe(profile.id);
+  expect(transition.plan).toBeNull();
+
+  act(() => {
+    transition.toggleMilestone(milestoneId);
+    transition.updateResourceStatus(resourceId, 'completed');
+  });
+
+  expect(loadPersonalCacheForSync(`account.${alice.id}`).progressByCareerId).toEqual({});
+  expect(loadPersonalCacheForSync(`account.${bob.id}`).progressByCareerId).toEqual({});
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test('blocks both progress mutations when the plan fingerprint does not match the profile', async () => {
+  const stalePlan = { ...plan, profileFingerprint: 'stale-profile' };
+  localStorage.setItem(`careeros.v1.intelligence.account.${alice.id}`, JSON.stringify({
+    fingerprint: plan.profileFingerprint,
+    plansByCareerId: { [plan.selectedCareerId]: stalePlan },
+  }));
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useActiveCareerIntelligence);
+  await waitFor(() => expect(result.current.plan).toEqual(stalePlan));
+
+  act(() => {
+    result.current.toggleMilestone(milestoneId);
+    result.current.updateResourceStatus(resourceId, 'completed');
+  });
+
+  expect(result.current.progress).toEqual({ completedMilestoneIds: [], resourceStatuses: {} });
+  expect(loadPersonalCacheForSync(`account.${alice.id}`).progressByCareerId).toEqual({});
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each(['guest', 'registered'] as const)('persists both progress mutations in %s mode', async (accessMode) => {
+  const syncProgress = vi.spyOn(await import('../../../src/services/accountSync'), 'syncRegisteredAccountPatch');
+  const scope = accessMode === 'registered' ? `account.${alice.id}` : 'personal';
+  if (accessMode === 'guest') {
+    setActiveRegisteredUser(null);
+    localStorage.setItem('careeros.v1.personal.completed', JSON.stringify(profile));
+    localStorage.setItem('careeros.v1.intelligence.personal', JSON.stringify({
+      fingerprint: plan.profileFingerprint,
+      plansByCareerId: { [plan.selectedCareerId]: plan },
+    }));
+    localStorage.setItem('careeros.v1.progress.personal', JSON.stringify({ byCareerId: {} }));
+  }
+  const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useActiveCareerIntelligence);
+  await waitFor(() => expect(result.current.plan?.selectedCareerId).toBe(plan.selectedCareerId));
+  expect(result.current.session.accessMode).toBe(accessMode);
+
+  act(() => result.current.toggleMilestone(milestoneId));
+  const milestoneProgress = { completedMilestoneIds: [milestoneId], resourceStatuses: {} };
+  expect(result.current.progress).toEqual(milestoneProgress);
+
+  act(() => result.current.updateResourceStatus(resourceId, 'completed'));
+  const savedProgress = { ...milestoneProgress, resourceStatuses: { [resourceId]: 'completed' } };
+  const progressKey = `${plan.profileFingerprint}:${plan.selectedCareerId}`;
+  expect(result.current.progress).toEqual(savedProgress);
+  expect(loadPersonalCacheForSync(scope).progressByCareerId).toEqual({ [progressKey]: savedProgress });
+
+  if (accessMode === 'guest') {
+    expect(syncProgress).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  } else {
+    expect(syncProgress).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenNthCalledWith(1, '/api/account/state', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ progressByCareerId: { [progressKey]: milestoneProgress } }),
+    }));
+    expect(fetch).toHaveBeenNthCalledWith(2, '/api/account/state', expect.objectContaining({
+      method: 'PUT',
+      body: JSON.stringify({ progressByCareerId: { [progressKey]: savedProgress } }),
+    }));
+  }
 });
