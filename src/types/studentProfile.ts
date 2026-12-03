@@ -33,31 +33,31 @@ export type LearningTimeOption =
 
 export type ProfileMode = 'personal' | 'demo';
 
-export interface AcademicDisciplineSelection {
+interface AcademicDisciplineSelection {
   category: DisciplineCategory | null;
   label: string;
   customInput: string;
 }
 
-export interface InterestsSelection {
+interface InterestsSelection {
   selected: string[];
   custom: string[];
 }
 
-export interface SkillsSelection {
+interface SkillsSelection {
   isBeginner: boolean;
   selected: string[];
   description: string;
 }
 
-export interface CareerAspirationsSelection {
+interface CareerAspirationsSelection {
   clarity: CareerClarity | null;
   targetRole: string;
   candidateIdeas: string;
   explorationFocus: string;
 }
 
-export interface CareerPrioritiesSelection {
+interface CareerPrioritiesSelection {
   selected: string[];
   custom: string[];
 }

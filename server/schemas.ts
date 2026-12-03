@@ -127,7 +127,7 @@ const KNOWN_PAID_OR_PAYWALLED_HOSTS = new Set([
   'www.linkedin.com',
 ]);
 
-export const VERIFIED_FREE_HOSTS = new Set([
+const VERIFIED_FREE_HOSTS = new Set([
   'ocw.mit.edu',
   'missing.csail.mit.edu',
   'pdos.csail.mit.edu',
@@ -223,7 +223,7 @@ export const LearningResourceSchema = z.object({
   costLabel: z.literal('Free'),
 });
 
-export const RoadmapMilestoneSchema = z.object({
+const RoadmapMilestoneSchema = z.object({
   id: z.string().trim().min(1).max(80),
   order: z.number().int().min(1).max(10),
   title: z.string().trim().min(3).max(180),
@@ -261,7 +261,7 @@ export const CareerProgressEntrySchema = z.object({
   ),
 });
 
-export const ReadinessQuestionSchema = z.object({
+const ReadinessQuestionSchema = z.object({
   id: z.string().trim().min(1).max(80),
   prompt: z.string().trim().min(8).max(900),
   topic: z.string().trim().min(2).max(140),
@@ -305,7 +305,7 @@ export const DiscoveryPlatformSchema = z.object({
   howToUse: z.string().trim().min(8).max(300),
 });
 
-export const PersistedReadinessResultSchema = z.object({
+const PersistedReadinessResultSchema = z.object({
   schemaVersion: z.literal(1),
   careerId: z.string().trim().min(1).max(80),
   careerTitle: z.string().trim().min(2).max(140),
@@ -337,14 +337,14 @@ export const PersistedReadinessResultSchema = z.object({
   discoveryPlatforms: z.array(DiscoveryPlatformSchema).max(6),
 });
 
-export const ReadinessGenerateRequestSchema = z.object({
+const ReadinessGenerateRequestSchema = z.object({
   action: z.literal('generate'),
   profile: StudentProfileInputSchema,
   career: CareerRecommendationSchema,
   completedMilestoneTitles: z.array(z.string().max(160)).max(10).default([]),
 });
 
-export const ReadinessEvaluateRequestSchema = z.object({
+const ReadinessEvaluateRequestSchema = z.object({
   action: z.literal('evaluate'),
   profile: StudentProfileInputSchema,
   career: CareerRecommendationSchema,

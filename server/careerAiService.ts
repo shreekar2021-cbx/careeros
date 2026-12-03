@@ -12,8 +12,6 @@ import {
   type IntelligenceRequestPayload,
 } from './schemas.js';
 
-export { isPrivateOrReservedIp, isUrlLiveReachable } from './resourceReachability.js';
-
 export class AiServiceError extends Error {
   readonly statusCode: number;
   readonly code: string;

@@ -4,7 +4,7 @@ export type ReadinessBand =
   | 'Internship Ready'
   | 'Entry-Role Competitive';
 
-export interface ReadinessQuestion {
+interface ReadinessQuestion {
   id: string;
   prompt: string;
   topic: string;
@@ -28,7 +28,7 @@ export interface ReadinessAnswerSubmission {
   selectedIndex: number;
 }
 
-export interface ReadinessQuestionFeedback {
+interface ReadinessQuestionFeedback {
   questionId: string;
   prompt: string;
   topic: string;
