@@ -10,6 +10,8 @@ import { isPlainRecord } from '../storage/safeStorage';
 import type {
   CareerIntelligencePlan,
   CareerRecommendation,
+  LearningResource,
+  RoadmapMilestone,
 } from '../types/careerIntelligence';
 import type { ProfileMode, StudentProfile } from '../types/studentProfile';
 
@@ -40,33 +42,67 @@ function isValidRecommendation(value: unknown): value is CareerRecommendation {
     isPlainRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.title === 'string' &&
-    isStringArray(value.requiredSkills)
+    typeof value.disciplineFit === 'string' &&
+    typeof value.whyItSuitsYou === 'string' &&
+    isStringArray(value.requiredSkills) &&
+    typeof value.qualifications === 'string' &&
+    typeof value.outlookSummary === 'string'
   );
 }
 
-function isValidMilestone(value: unknown): boolean {
+function isValidMilestone(value: unknown): value is RoadmapMilestone {
   return (
     isPlainRecord(value) &&
     typeof value.id === 'string' &&
+    typeof value.order === 'number' &&
+    Number.isInteger(value.order) &&
     typeof value.title === 'string' &&
+    typeof value.phaseLabel === 'string' &&
+    typeof value.summary === 'string' &&
     isStringArray(value.skillsToAcquire) &&
-    isStringArray(value.practicalActivities)
+    isStringArray(value.practicalActivities) &&
+    typeof value.estimatedDuration === 'string'
   );
 }
 
-function isValidResource(value: unknown): boolean {
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function isValidResource(value: unknown): value is LearningResource {
   return (
     isPlainRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.title === 'string' &&
+    typeof value.platform === 'string' &&
     typeof value.url === 'string' &&
-    isStringArray(value.skillsCovered)
+    isHttpsUrl(value.url) &&
+    typeof value.isPrimaryFirstStep === 'boolean' &&
+    isStringArray(value.skillsCovered) &&
+    typeof value.estimatedDuration === 'string' &&
+    typeof value.reasonRecommended === 'string' &&
+    value.costLabel === 'Free'
+  );
+}
+
+function hasPlanMetadata(data: Record<string, unknown>, fingerprint: string): boolean {
+  return (
+    data.schemaVersion === 1 &&
+    data.profileFingerprint === fingerprint &&
+    (data.source === 'groq' || data.source === 'gemini' || data.source === 'sample-fallback') &&
+    (data.modelUsed === undefined || typeof data.modelUsed === 'string') &&
+    typeof data.generatedAt === 'string' &&
+    typeof data.recommendedCareerPathSummary === 'string' &&
+    typeof data.immediateNextStep === 'string'
   );
 }
 
 function isCareerPlan(data: unknown, fingerprint: string): data is CareerIntelligencePlan {
-  if (!isPlainRecord(data)) return false;
-  if (data.schemaVersion !== 1 || data.profileFingerprint !== fingerprint) return false;
+  if (!isPlainRecord(data) || !hasPlanMetadata(data, fingerprint)) return false;
   if (typeof data.selectedCareerId !== 'string') return false;
   if (!Array.isArray(data.recommendations) || !data.recommendations.every(isValidRecommendation)) {
     return false;
@@ -148,23 +184,24 @@ async function fetchRemoteCareerPlan(
   profile: StudentProfile,
   fingerprint: string,
   initialScope: string,
-  options?: CareerIntelligenceOptions,
+  options: CareerIntelligenceOptions = {},
 ): Promise<IntelligenceLoadResult> {
+  const { signal, targetCareerId, targetCareerTitle, existingRecommendations } = options;
   try {
     const response = await fetch('/api/career/intelligence', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      signal: options?.signal,
+      signal,
       body: JSON.stringify({
         profile,
-        preferredCareerId: options?.targetCareerId,
-        preferredCareerTitle: options?.targetCareerTitle,
-        existingRecommendations: options?.existingRecommendations,
+        preferredCareerId: targetCareerId,
+        preferredCareerTitle: targetCareerTitle,
+        existingRecommendations,
       }),
     });
 
     const data: unknown = await response.json().catch(() => null);
-    options?.signal?.throwIfAborted();
+    signal?.throwIfAborted();
     if (initialScope !== getPersonalStorageScope()) {
       throw new DOMException('Career session changed.', 'AbortError');
     }
@@ -179,7 +216,7 @@ async function fetchRemoteCareerPlan(
     saveCachedCareerPlan(mode, profile.id, data);
     return { plan: data, error: null, fallbackNotice: null, fromCache: false };
   } catch (error) {
-    options?.signal?.throwIfAborted();
+    signal?.throwIfAborted();
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
 
     const message =

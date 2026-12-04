@@ -92,6 +92,31 @@ describe('career guidance request lifecycle', () => {
     expect(await client.resolveCareerIntelligence('personal', profile)).toMatchObject({ plan: null, error: expect.stringContaining('invalid plan') });
   });
 
+  test.each([
+    ['unknown provider', { source: 'unknown' }],
+    ['invalid model name', { modelUsed: 42 }],
+    ['missing guidance summary', { recommendedCareerPathSummary: undefined }],
+    ['missing recommendation explanation', { recommendations: [{ ...career, whyItSuitsYou: undefined }, ...plan.recommendations.slice(1)] }],
+    ['invalid milestone order', { roadmap: [{ ...plan.roadmap[0], order: 1.5 }] }],
+    ['missing milestone summary', { roadmap: [{ ...plan.roadmap[0], summary: undefined }] }],
+    ['invalid primary resource flag', { firstLearningResource: { ...plan.firstLearningResource, isPrimaryFirstStep: 'true' } }],
+    ['malformed resource URL', { firstLearningResource: { ...plan.firstLearningResource, url: 'invalid' } }],
+    ['non-HTTPS resource URL', { supportingResources: [{ ...plan.firstLearningResource, url: 'http://react.dev/' }] }],
+  ])('rejects a plan with %s and preserves the saved plan', async (_name, invalidFields) => {
+    const client = await import('../../../src/services/careerIntelligenceClient');
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json(plan))
+      .mockResolvedValueOnce(Response.json({ ...plan, ...invalidFields }));
+    vi.stubGlobal('fetch', fetch);
+
+    expect(await client.resolveCareerIntelligence('personal', profile)).toMatchObject({ plan });
+    expect(await client.resolveCareerIntelligence('personal', profile, { forceRefresh: true }))
+      .toMatchObject({ plan: null, error: expect.stringContaining('invalid plan') });
+    expect(await client.resolveCareerIntelligence('personal', profile))
+      .toMatchObject({ plan, fromCache: true });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   test('keeps all established demo profiles available without touching a failed network', async () => {
     const client = await import('../../../src/services/careerIntelligenceClient');
     const fetch = vi.fn().mockRejectedValue(new Error('Network blocked'));

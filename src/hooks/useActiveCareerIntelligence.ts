@@ -68,13 +68,14 @@ function isSameDashboardSession(
 }
 
 function buildPlanRequestParams(
-  currentSession: ActiveDashboardSession,
+  mode: ActiveDashboardSession['mode'],
+  profileId: string,
   fingerprint: string,
   options?: LoadSessionOptions,
 ) {
   const preferredId =
     options?.targetCareerId ??
-    getSelectedCareerId(currentSession.mode, currentSession.profile!.id, fingerprint) ??
+    getSelectedCareerId(mode, profileId, fingerprint) ??
     undefined;
   const existingRecs = options?.existingPlan?.recommendations;
   const matchedTitle =
@@ -209,7 +210,9 @@ export function useActiveCareerIntelligence() {
 
       try {
         const fingerprint = computeClientProfileFingerprint(currentSession.profile);
-        const requestParams = buildPlanRequestParams(currentSession, fingerprint, options);
+        const requestParams = buildPlanRequestParams(
+          currentSession.mode, currentSession.profile.id, fingerprint, options,
+        );
         const result = await resolveCareerIntelligence(currentSession.mode, currentSession.profile, {
           ...requestParams,
           forceRefresh: options?.forceRefresh,
