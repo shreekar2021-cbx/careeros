@@ -6,6 +6,7 @@ import {
   getAuthInstance,
   getAuthenticatedUserFromHeaders,
   resolveTrustedOrigins,
+  type AuthenticatedUser,
 } from './auth.js';
 import {
   AiServiceError,
@@ -256,33 +257,15 @@ function accountAvailabilityError(): Response | null {
   });
 }
 
-export async function handleAccountStateGetWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
+async function handleAccountStateRequest(
+  req: Request,
+  fallbackIp: string,
+  operation: 'access' | 'update',
+): Promise<Response> {
   const unavailable = accountAvailabilityError();
   if (unavailable) return unavailable;
-  const rate = await consumeRateLimit('account', getClientRateLimitKey(req.headers, fallbackIp));
-  if (!rate.allowed) return rateLimited(rate.retryAfterSeconds);
-
-  try {
-    const user = await getAuthenticatedUserFromHeaders(req.headers);
-    if (!user) {
-      return jsonResponse(401, { error: 'Authentication required to access saved account state.', code: 'UNAUTHORIZED' });
-    }
-
-    const state = await loadAccountState(user.id);
-    return jsonResponse(200, { user, state });
-  } catch {
-    console.error('[CareerOS Account] Could not load saved account state.');
-    return jsonResponse(503, {
-      error: 'Unable to load saved account state from database.',
-      code: 'ACCOUNT_LOAD_FAILED',
-    });
-  }
-}
-
-export async function handleAccountStatePutWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
-  const unavailable = accountAvailabilityError();
-  if (unavailable) return unavailable;
-  if (invalidMutationOrigin(req)) {
+  const isUpdate = operation === 'update';
+  if (isUpdate && invalidMutationOrigin(req)) {
     return jsonResponse(403, { error: 'Untrusted request origin.', code: 'INVALID_ORIGIN' });
   }
   const rate = await consumeRateLimit('account', getClientRateLimitKey(req.headers, fallbackIp));
@@ -291,29 +274,52 @@ export async function handleAccountStatePutWebRequest(req: Request, fallbackIp =
   try {
     const user = await getAuthenticatedUserFromHeaders(req.headers);
     if (!user) {
-      return jsonResponse(401, { error: 'Authentication required to update saved account state.', code: 'UNAUTHORIZED' });
-    }
-
-    const payload = AccountStatePutSchema.safeParse(await readBoundedJson(req, ACCOUNT_MAX_BODY_BYTES));
-    if (!payload.success) {
-      return jsonResponse(400, { error: 'Invalid account state update payload.', code: 'INVALID_ACCOUNT_PAYLOAD' });
-    }
-
-    if (payload.data.expectedUserId !== undefined && payload.data.expectedUserId !== user.id) {
-      return jsonResponse(409, {
-        error: 'Signed-in account changed before your update could be saved.',
-        code: 'ACCOUNT_SESSION_MISMATCH',
+      return jsonResponse(401, {
+        error: `Authentication required to ${operation} saved account state.`,
+        code: 'UNAUTHORIZED',
       });
     }
 
-    const state = await saveAccountState(user.id, payload.data);
+    if (isUpdate) return await updateRequestedAccountState(req, user);
+    const state = await loadAccountState(user.id);
     return jsonResponse(200, { user, state });
   } catch (error) {
-    if (error instanceof AiServiceError) return asErrorResponse(error);
-    console.error('[CareerOS Account] Could not write saved account state.');
+    if (isUpdate) {
+      if (error instanceof AiServiceError) return asErrorResponse(error);
+      console.error('[CareerOS Account] Could not write saved account state.');
+      return jsonResponse(503, {
+        error: 'Unable to save account state to database.',
+        code: 'ACCOUNT_SAVE_FAILED',
+      });
+    }
+    console.error('[CareerOS Account] Could not load saved account state.');
     return jsonResponse(503, {
-      error: 'Unable to save account state to database.',
-      code: 'ACCOUNT_SAVE_FAILED',
+      error: 'Unable to load saved account state from database.',
+      code: 'ACCOUNT_LOAD_FAILED',
     });
   }
+}
+
+async function updateRequestedAccountState(req: Request, user: AuthenticatedUser): Promise<Response> {
+  const payload = AccountStatePutSchema.safeParse(await readBoundedJson(req, ACCOUNT_MAX_BODY_BYTES));
+  if (!payload.success) {
+    return jsonResponse(400, { error: 'Invalid account state update payload.', code: 'INVALID_ACCOUNT_PAYLOAD' });
+  }
+  if (payload.data.expectedUserId !== undefined && payload.data.expectedUserId !== user.id) {
+    return jsonResponse(409, {
+      error: 'Signed-in account changed before your update could be saved.',
+      code: 'ACCOUNT_SESSION_MISMATCH',
+    });
+  }
+
+  const state = await saveAccountState(user.id, payload.data);
+  return jsonResponse(200, { user, state });
+}
+
+export function handleAccountStateGetWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
+  return handleAccountStateRequest(req, fallbackIp, 'access');
+}
+
+export function handleAccountStatePutWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
+  return handleAccountStateRequest(req, fallbackIp, 'update');
 }
