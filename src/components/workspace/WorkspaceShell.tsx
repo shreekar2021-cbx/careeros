@@ -68,12 +68,7 @@ function WorkspaceContextActions({
   return (
     <div className="ws-context-actions">
       {hasProfile && (
-        <button
-          type="button"
-          className="ws-text-action"
-          onClick={onRegenerate}
-          disabled={loading}
-        >
+        <button type="button" className="ws-text-action" onClick={onRegenerate} disabled={loading}>
           {loading ? 'Analyzing…' : 'Regenerate'}
         </button>
       )}
@@ -93,11 +88,7 @@ function WorkspaceContextActions({
             Switch demo
           </Link>
           {hasPersonalProfile ? (
-            <button
-              type="button"
-              className="ws-text-action"
-              onClick={onSwitchToPersonal}
-            >
+            <button type="button" className="ws-text-action" onClick={onSwitchToPersonal}>
               {hasUser ? 'Return to account' : 'Use guest profile'}
             </button>
           ) : (
@@ -133,9 +124,7 @@ export function WorkspaceShell({
           {sourceLabel && (
             <span
               className={`ws-context__source${
-                plan?.source === 'sample-fallback'
-                  ? ' ws-context__source--sample'
-                  : ''
+                plan?.source === 'sample-fallback' ? ' ws-context__source--sample' : ''
               }`}
             >
               {sourceLabel}
@@ -160,9 +149,7 @@ export function WorkspaceShell({
           <NavLink
             key={tab.to}
             to={tab.to}
-            className={({ isActive }) =>
-              `ws-nav__link${isActive ? ' ws-nav__link--active' : ''}`
-            }
+            className={({ isActive }) => `ws-nav__link${isActive ? ' ws-nav__link--active' : ''}`}
           >
             {tab.label}
           </NavLink>

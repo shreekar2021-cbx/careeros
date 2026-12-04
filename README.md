@@ -121,6 +121,8 @@ docker run --rm -p 8080:8080 --env-file .env careeros
 
 ```sh
 npm run lint
+npm run format:check
+npm run check:dead-code
 npm run typecheck
 npm run test:unit
 npm run test:integration
@@ -131,6 +133,8 @@ npm run build
 ```
 
 `npm test` runs the Vitest unit and integration suites. `npm run test:all` runs both Vitest and Playwright. On Linux CI, use `npx playwright install --with-deps chromium`. V8 coverage writes an HTML report and JSON summary under `coverage/`.
+
+CI limits production functions to three nested blocks and enforces cyclomatic complexity limits of 18 across application code and 15 for hooks, services, and API code. Prettier checks the workspace views and selected career modules. Knip checks unused code and dependencies with explicit entries for filesystem routes, database migrations, and Neon tooling.
 
 Vitest mocks provider responses and selected database boundaries. The default Playwright suite uses deterministic API fixtures. The opt-in Registered flow can use real Better Auth and a separate database. See the [handoff](HANDOFF.md) for isolation and release verification.
 

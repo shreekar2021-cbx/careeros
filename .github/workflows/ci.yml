@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   quality-build-coverage:
-    name: Lint, Typecheck, Coverage & Build
+    name: Code Quality, Typecheck, Coverage & Build
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -31,6 +31,10 @@ jobs:
 
       - name: Run linter (oxlint)
         run: npm run lint
+      - name: Check formatting for workspace and career modules
+        run: npm run format:check
+      - name: Check for unused code and dependencies (Knip)
+        run: npm run check:dead-code
 
       - name: Run TypeScript typecheck
         run: npm run typecheck

@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
 import { LearningResourceContent } from '../components/workspace/LearningResourceContent';
-import { WorkspaceEmptyState, WorkspacePlanStatus } from '../components/workspace/WorkspacePlanStates';
+import {
+  WorkspaceEmptyState,
+  WorkspacePlanStatus,
+} from '../components/workspace/WorkspacePlanStates';
 import { WorkspaceShell } from '../components/workspace/WorkspaceShell';
 import { useActiveCareerIntelligence } from '../hooks/useActiveCareerIntelligence';
 import type { LearningResource } from '../types/careerIntelligence';
@@ -62,17 +65,12 @@ export function LearnPage() {
               <p className="ws-eyebrow">
                 {activeCareer ? activeCareer.title : 'Learning Resources'}
               </p>
-              <h1
-                id="learn-heading"
-                data-route-heading="true"
-                tabIndex={-1}
-                className="ws-title"
-              >
+              <h1 id="learn-heading" data-route-heading="true" tabIndex={-1} className="ws-title">
                 Free Learning Resources
               </h1>
               <p className="ws-subtitle">
-                Start with your recommended first resource, track completion, and continue
-                into follow-on free materials as you progress along your roadmap.
+                Start with your recommended first resource, track completion, and continue into
+                follow-on free materials as you progress along your roadmap.
               </p>
             </header>
 
@@ -92,13 +90,9 @@ export function LearnPage() {
 
                 {plan.supportingResources.length > 0 && (
                   <div className="learn-supporting">
-                    <h2 className="ws-section-label">
-                      Next free resources along your path
-                    </h2>
+                    <h2 className="ws-section-label">Next free resources along your path</h2>
                     <div className="learn-supporting-list">
-                      {plan.supportingResources.map((res) =>
-                        renderResourceCard(res, false),
-                      )}
+                      {plan.supportingResources.map((res) => renderResourceCard(res, false))}
                     </div>
                   </div>
                 )}

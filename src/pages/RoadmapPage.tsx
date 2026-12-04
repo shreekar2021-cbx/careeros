@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { WorkspaceEmptyState, WorkspacePlanStatus } from '../components/workspace/WorkspacePlanStates';
+import {
+  WorkspaceEmptyState,
+  WorkspacePlanStatus,
+} from '../components/workspace/WorkspacePlanStates';
 import { WorkspaceShell } from '../components/workspace/WorkspaceShell';
 import { useActiveCareerIntelligence } from '../hooks/useActiveCareerIntelligence';
 import { summarizeRoadmapProgress } from '../utils/roadmapProgress';
@@ -48,9 +51,7 @@ export function RoadmapPage() {
           <>
             <header className="ws-page-header ws-page-header--split">
               <div>
-                <p className="ws-eyebrow">
-                  {activeCareer ? activeCareer.title : 'Career Roadmap'}
-                </p>
+                <p className="ws-eyebrow">{activeCareer ? activeCareer.title : 'Career Roadmap'}</p>
                 <h1
                   id="roadmap-heading"
                   data-route-heading="true"
@@ -110,9 +111,7 @@ export function RoadmapPage() {
                       <div className="timeline-item__card">
                         <div className="timeline-item__top">
                           <div className="timeline-item__meta-group">
-                            <span className="timeline-item__phase">
-                              {milestone.phaseLabel}
-                            </span>
+                            <span className="timeline-item__phase">{milestone.phaseLabel}</span>
                             <span className="timeline-item__status">{statusLabel}</span>
                           </div>
                           <span className="timeline-item__duration">
@@ -125,9 +124,7 @@ export function RoadmapPage() {
 
                         <div className="timeline-item__details">
                           <div>
-                            <h3 className="career-detail-block__label">
-                              Skills to acquire
-                            </h3>
+                            <h3 className="career-detail-block__label">Skills to acquire</h3>
                             <ul className="ws-tag-list">
                               {milestone.skillsToAcquire.map((skill) => (
                                 <li key={skill} className="ws-tag">
@@ -138,9 +135,7 @@ export function RoadmapPage() {
                           </div>
 
                           <div>
-                            <h3 className="career-detail-block__label">
-                              Practical activities
-                            </h3>
+                            <h3 className="career-detail-block__label">Practical activities</h3>
                             <ul className="timeline-activities">
                               {milestone.practicalActivities.map((activity) => (
                                 <li key={activity}>{activity}</li>

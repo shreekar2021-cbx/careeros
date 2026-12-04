@@ -69,9 +69,7 @@ export function JobsPage() {
   }, [activeCareer]);
 
   const completedMilestoneTitles = plan
-    ? plan.roadmap
-        .filter((m) => progress.completedMilestoneIds.includes(m.id))
-        .map((m) => m.title)
+    ? plan.roadmap.filter((m) => progress.completedMilestoneIds.includes(m.id)).map((m) => m.title)
     : [];
 
   const assessment = useReadinessAssessment(session, activeCareer, completedMilestoneTitles);
@@ -92,20 +90,15 @@ export function JobsPage() {
         <header className="ws-page-header ws-page-header--split">
           <div>
             <p className="ws-eyebrow">Internships & Job Readiness</p>
-            <h1
-              id="jobs-heading"
-              data-route-heading="true"
-              tabIndex={-1}
-              className="ws-title"
-            >
+            <h1 id="jobs-heading" data-route-heading="true" tabIndex={-1} className="ws-title">
               {activeCareer
                 ? `Readiness evaluation for ${activeCareer.title}`
                 : 'Domain readiness and opportunity discovery'}
             </h1>
             <p className="ws-subtitle">
-              Assess applied domain reasoning across your discipline, surface specific
-              skill gaps, prepare structured deliverables, and search verified internship
-              and entry-level portals.
+              Assess applied domain reasoning across your discipline, surface specific skill gaps,
+              prepare structured deliverables, and search verified internship and entry-level
+              portals.
             </p>
           </div>
 

@@ -64,12 +64,13 @@ export function DashboardPage() {
 
   const firstResource = plan?.firstLearningResource ?? null;
   const firstResourceStatus = firstResource
-    ? progress.resourceStatuses[firstResource.id] ?? 'not_started'
+    ? (progress.resourceStatuses[firstResource.id] ?? 'not_started')
     : 'not_started';
-  const { completedCount: completedMilestoneCount, firstIncompleteId, completedIds } = summarizeRoadmapProgress(
-    plan?.roadmap ?? [],
-    progress.completedMilestoneIds,
-  );
+  const {
+    completedCount: completedMilestoneCount,
+    firstIncompleteId,
+    completedIds,
+  } = summarizeRoadmapProgress(plan?.roadmap ?? [], progress.completedMilestoneIds);
 
   return (
     <WorkspaceShell
@@ -82,12 +83,7 @@ export function DashboardPage() {
     >
       <section aria-labelledby="dashboard-heading">
         <header className="ws-page-header">
-          <h1
-            id="dashboard-heading"
-            data-route-heading="true"
-            tabIndex={-1}
-            className="ws-title"
-          >
+          <h1 id="dashboard-heading" data-route-heading="true" tabIndex={-1} className="ws-title">
             Career Overview
           </h1>
           <p className="ws-subtitle">
@@ -114,11 +110,7 @@ export function DashboardPage() {
             <h2 className="ws-error-box__title">Unable to load live career recommendations</h2>
             <p className="ws-error-box__copy">{error}</p>
             <div className="ws-error-box__actions">
-              <button
-                type="button"
-                className="cta-button cta-button--primary"
-                onClick={regenerate}
-              >
+              <button type="button" className="cta-button cta-button--primary" onClick={regenerate}>
                 Retry Analysis
               </button>
               <Link to="/demo" className="nav-ghost-button">
@@ -151,7 +143,8 @@ export function DashboardPage() {
             <section className="overview-section" aria-label="Roadmap preview">
               <div className="overview-section__head">
                 <h2 className="ws-section-label">
-                  Personalized roadmap ({completedMilestoneCount} of {plan.roadmap.length} milestones completed)
+                  Personalized roadmap ({completedMilestoneCount} of {plan.roadmap.length}{' '}
+                  milestones completed)
                 </h2>
                 <Link to="/roadmap" className="ws-inline-link">
                   Open full Career Roadmap →
@@ -167,17 +160,17 @@ export function DashboardPage() {
                     <li
                       key={milestone.id}
                       className={`roadmap-preview-item${
-                        isDone ? ' roadmap-preview-item--done' : isCurrent ? ' roadmap-preview-item--current' : ''
+                        isDone
+                          ? ' roadmap-preview-item--done'
+                          : isCurrent
+                            ? ' roadmap-preview-item--current'
+                            : ''
                       }`}
                     >
-                      <span className="roadmap-preview-item__order">
-                        0{milestone.order}
-                      </span>
+                      <span className="roadmap-preview-item__order">0{milestone.order}</span>
                       <div className="roadmap-preview-item__body">
                         <div className="roadmap-preview-item__top">
-                          <span className="roadmap-preview-item__title">
-                            {milestone.title}
-                          </span>
+                          <span className="roadmap-preview-item__title">{milestone.title}</span>
                           <span className="roadmap-preview-item__meta">
                             {isDone ? 'Completed' : isCurrent ? 'Current' : 'Upcoming'} ·{' '}
                             {milestone.estimatedDuration}
@@ -201,7 +194,8 @@ export function DashboardPage() {
                 </Link>
               </div>
               <p className="dashboard-foundation-note__copy">
-                Benchmark your applied domain reasoning for {activeCareer.title}, uncover specific skill gaps, and get concrete preparation tasks alongside real internship portals.
+                Benchmark your applied domain reasoning for {activeCareer.title}, uncover specific
+                skill gaps, and get concrete preparation tasks alongside real internship portals.
               </p>
             </section>
           </div>

@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/knip/schema.json",
+  "entry": [
+    "server/index.ts",
+    "server/migrate.ts", // npm run db:migrate invokes the compiled entry.
+    "api/**/*.ts", // Vercel discovers routes from the filesystem.
+    "neon.ts", // Neon CLI loads the project policy.
+    "hello.ts", // neon.ts declares this function via its source path.
+    "scripts/security-check.d.mts" // Type declarations for the security scanner's tests.
+  ],
+  "ignoreDependencies": ["@neon/env"] // Its neon-env CLI is an external Neon workflow entry.
+}

@@ -17,7 +17,11 @@ import {
 import { loadLocalEnvFile } from './env.js';
 import { consumeRateLimit, getClientRateLimitKey } from './rateLimiter.js';
 import { generateOrEvaluateReadiness } from './readinessService.js';
-import { AccountStatePutSchema, IntelligenceRequestSchema, ReadinessRequestSchema } from './schemas.js';
+import {
+  AccountStatePutSchema,
+  IntelligenceRequestSchema,
+  ReadinessRequestSchema,
+} from './schemas.js';
 
 export const AI_MAX_BODY_BYTES = 48 * 1024;
 export const ACCOUNT_MAX_BODY_BYTES = 256 * 1024;
@@ -37,7 +41,11 @@ const CLIENT_CLOSED_REQUEST_STATUS = 499;
 const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 let activeGenerations = 0;
 
-export function jsonResponse(status: number, body: unknown, extraHeaders?: Record<string, string>): Response {
+export function jsonResponse(
+  status: number,
+  body: unknown,
+  extraHeaders?: Record<string, string>,
+): Response {
   return Response.json(body, {
     status,
     headers: { ...SECURITY_HEADERS, 'Cache-Control': 'no-store', ...extraHeaders },
@@ -61,7 +69,9 @@ async function readBoundedBody(
   if (!req.body) return new Uint8Array();
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
-  const onAbort = () => { void reader.cancel(signal.reason).catch(() => undefined); };
+  const onAbort = () => {
+    void reader.cancel(signal.reason).catch(() => undefined);
+  };
   signal.addEventListener('abort', onAbort, { once: true });
   let size = 0;
   try {
@@ -91,10 +101,18 @@ async function readBoundedBody(
   return bytes;
 }
 
-async function readBoundedJson(req: Request, maxBytes: number, signal?: AbortSignal): Promise<unknown> {
+async function readBoundedJson(
+  req: Request,
+  maxBytes: number,
+  signal?: AbortSignal,
+): Promise<unknown> {
   const contentType = req.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
   if (contentType !== 'application/json') {
-    throw new AiServiceError('Content-Type must be application/json.', 415, 'UNSUPPORTED_MEDIA_TYPE');
+    throw new AiServiceError(
+      'Content-Type must be application/json.',
+      415,
+      'UNSUPPORTED_MEDIA_TYPE',
+    );
   }
   const body = await readBoundedBody(req, maxBytes, signal);
   try {
@@ -105,10 +123,14 @@ async function readBoundedJson(req: Request, maxBytes: number, signal?: AbortSig
 }
 
 function rateLimited(seconds: number): Response {
-  return jsonResponse(429, {
-    error: 'Too many requests. Please wait a moment and try again.',
-    code: 'RATE_LIMITED',
-  }, { 'Retry-After': String(seconds) });
+  return jsonResponse(
+    429,
+    {
+      error: 'Too many requests. Please wait a moment and try again.',
+      code: 'RATE_LIMITED',
+    },
+    { 'Retry-After': String(seconds) },
+  );
 }
 
 export async function handleHealthWebRequest(): Promise<Response> {
@@ -135,13 +157,18 @@ function withSecurityResponseHeaders(response: Response): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
-export async function handleAuthWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
+export async function handleAuthWebRequest(
+  req: Request,
+  fallbackIp = 'unknown',
+): Promise<Response> {
   loadLocalEnvFile();
   const auth = getAuthInstance();
   const availability = getAuthAvailability();
   if (!auth || !availability.configured) {
     return jsonResponse(503, {
-      error: availability.missingReason ?? 'Registered account authentication is not configured on this server.',
+      error:
+        availability.missingReason ??
+        'Registered account authentication is not configured on this server.',
       code: 'AUTH_NOT_CONFIGURED',
     });
   }
@@ -156,7 +183,12 @@ export async function handleAuthWebRequest(req: Request, fallbackIp = 'unknown')
       if (!rate.allowed) return rateLimited(rate.retryAfterSeconds);
       if (req.body) {
         const body = await readBoundedBody(req, AUTH_MAX_BODY_BYTES);
-        request = new Request(req.url, { method: req.method, headers: req.headers, body, signal: req.signal });
+        request = new Request(req.url, {
+          method: req.method,
+          headers: req.headers,
+          body,
+          signal: req.signal,
+        });
       }
     }
 
@@ -174,7 +206,10 @@ export async function handleAuthWebRequest(req: Request, fallbackIp = 'unknown')
 
 function mapAiRequestError(error: unknown, clientAborted: boolean, timedOut: boolean): Response {
   if (clientAborted) {
-    return jsonResponse(CLIENT_CLOSED_REQUEST_STATUS, { error: 'Request cancelled.', code: 'REQUEST_ABORTED' });
+    return jsonResponse(CLIENT_CLOSED_REQUEST_STATUS, {
+      error: 'Request cancelled.',
+      code: 'REQUEST_ABORTED',
+    });
   }
   if (timedOut) {
     return jsonResponse(504, {
@@ -201,10 +236,14 @@ async function handleAiWebRequest<T>(
   const rate = await consumeRateLimit('ai', getClientRateLimitKey(req.headers, fallbackIp));
   if (!rate.allowed) return rateLimited(rate.retryAfterSeconds);
   if (activeGenerations >= MAX_CONCURRENT_GENERATIONS) {
-    return jsonResponse(503, {
-      error: 'The AI service is temporarily busy. Please retry shortly.',
-      code: 'SERVER_BUSY',
-    }, { 'Retry-After': RETRY_AFTER_BUSY_SECONDS });
+    return jsonResponse(
+      503,
+      {
+        error: 'The AI service is temporarily busy. Please retry shortly.',
+        code: 'SERVER_BUSY',
+      },
+      { 'Retry-After': RETRY_AFTER_BUSY_SECONDS },
+    );
   }
 
   const deadline = AbortSignal.timeout(GENERATION_TIMEOUT_MS);
@@ -223,11 +262,20 @@ async function handleAiWebRequest<T>(
   }
 }
 
-export function handleCareerIntelligenceWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
-  return handleAiWebRequest(req, fallbackIp, IntelligenceRequestSchema, generateCareerIntelligence, {
-    error: 'Invalid student profile payload.',
-    code: 'INVALID_PROFILE',
-  });
+export function handleCareerIntelligenceWebRequest(
+  req: Request,
+  fallbackIp = 'unknown',
+): Promise<Response> {
+  return handleAiWebRequest(
+    req,
+    fallbackIp,
+    IntelligenceRequestSchema,
+    generateCareerIntelligence,
+    {
+      error: 'Invalid student profile payload.',
+      code: 'INVALID_PROFILE',
+    },
+  );
 }
 
 export function handleReadinessWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
@@ -241,9 +289,10 @@ function invalidMutationOrigin(req: Request): boolean {
   const origin = req.headers.get('origin');
   const fetchSite = req.headers.get('sec-fetch-site');
   if (origin === null) return fetchSite !== null && fetchSite !== 'same-origin';
-  const standaloneOrigin = process.env.VERCEL !== '1' && !process.env.BETTER_AUTH_URL?.trim()
-    ? new URL(req.url).origin
-    : null;
+  const standaloneOrigin =
+    process.env.VERCEL !== '1' && !process.env.BETTER_AUTH_URL?.trim()
+      ? new URL(req.url).origin
+      : null;
   return origin !== standaloneOrigin && !resolveTrustedOrigins().includes(origin);
 }
 
@@ -252,7 +301,8 @@ function accountAvailabilityError(): Response | null {
   const availability = getAuthAvailability();
   if (availability.configured) return null;
   return jsonResponse(503, {
-    error: availability.missingReason ?? 'Registered account storage is not configured on this server.',
+    error:
+      availability.missingReason ?? 'Registered account storage is not configured on this server.',
     code: 'DATABASE_NOT_CONFIGURED',
   });
 }
@@ -300,10 +350,18 @@ async function handleAccountStateRequest(
   }
 }
 
-async function updateRequestedAccountState(req: Request, user: AuthenticatedUser): Promise<Response> {
-  const payload = AccountStatePutSchema.safeParse(await readBoundedJson(req, ACCOUNT_MAX_BODY_BYTES));
+async function updateRequestedAccountState(
+  req: Request,
+  user: AuthenticatedUser,
+): Promise<Response> {
+  const payload = AccountStatePutSchema.safeParse(
+    await readBoundedJson(req, ACCOUNT_MAX_BODY_BYTES),
+  );
   if (!payload.success) {
-    return jsonResponse(400, { error: 'Invalid account state update payload.', code: 'INVALID_ACCOUNT_PAYLOAD' });
+    return jsonResponse(400, {
+      error: 'Invalid account state update payload.',
+      code: 'INVALID_ACCOUNT_PAYLOAD',
+    });
   }
   if (payload.data.expectedUserId !== undefined && payload.data.expectedUserId !== user.id) {
     return jsonResponse(409, {
@@ -316,10 +374,16 @@ async function updateRequestedAccountState(req: Request, user: AuthenticatedUser
   return jsonResponse(200, { user, state });
 }
 
-export function handleAccountStateGetWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
+export function handleAccountStateGetWebRequest(
+  req: Request,
+  fallbackIp = 'unknown',
+): Promise<Response> {
   return handleAccountStateRequest(req, fallbackIp, 'access');
 }
 
-export function handleAccountStatePutWebRequest(req: Request, fallbackIp = 'unknown'): Promise<Response> {
+export function handleAccountStatePutWebRequest(
+  req: Request,
+  fallbackIp = 'unknown',
+): Promise<Response> {
   return handleAccountStateRequest(req, fallbackIp, 'update');
 }

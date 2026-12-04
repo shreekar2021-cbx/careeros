@@ -30,7 +30,10 @@ export function LearningResourceContent({
           <p className={`ws-eyebrow${featured ? ' ws-eyebrow--amber' : ''}`}>
             {featured ? 'Start here · First free learning resource' : 'Follow-on free resource'}
           </p>
-          <h2 id={overview ? 'first-resource-heading' : undefined} className="first-resource-panel__title">
+          <h2
+            id={overview ? 'first-resource-heading' : undefined}
+            className="first-resource-panel__title"
+          >
             {resource.title}
           </h2>
           <p className="first-resource-panel__platform">
@@ -76,12 +79,7 @@ export function LearningResourceContent({
           type="button"
           aria-pressed={overview ? undefined : completed}
           className={featured ? 'cta-button cta-button--secondary' : 'nav-ghost-button'}
-          onClick={() =>
-            onUpdateStatus(
-              resource.id,
-              completed ? 'in_progress' : 'completed',
-            )
-          }
+          onClick={() => onUpdateStatus(resource.id, completed ? 'in_progress' : 'completed')}
         >
           {completed ? 'Completed ✓' : 'Mark as Completed'}
         </button>

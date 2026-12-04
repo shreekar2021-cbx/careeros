@@ -87,7 +87,8 @@ export function useReadinessAssessment(
     setAnswers({});
     void runAssessment(
       'generating',
-      (signal) => generateCareerReadinessQuiz({ mode, profile, career, completedMilestoneTitles, signal }),
+      (signal) =>
+        generateCareerReadinessQuiz({ mode, profile, career, completedMilestoneTitles, signal }),
       setQuiz,
       'Could not generate readiness questions right now.',
     );
@@ -107,9 +108,16 @@ export function useReadinessAssessment(
 
     void runAssessment(
       'evaluating',
-      (signal) => evaluateCareerReadinessAnswers({
-        mode, profile, career, completedMilestoneTitles, quiz, answers: submission, signal,
-      }),
+      (signal) =>
+        evaluateCareerReadinessAnswers({
+          mode,
+          profile,
+          career,
+          completedMilestoneTitles,
+          quiz,
+          answers: submission,
+          signal,
+        }),
       (result) => {
         setSavedResult(result);
         setQuiz(null);

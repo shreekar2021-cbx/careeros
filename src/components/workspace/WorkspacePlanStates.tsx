@@ -11,12 +11,7 @@ export function WorkspaceEmptyState({
 }) {
   return (
     <div className="ws-empty-state">
-      <h1
-        id={headingId}
-        data-route-heading="true"
-        tabIndex={-1}
-        className="ws-title"
-      >
+      <h1 id={headingId} data-route-heading="true" tabIndex={-1} className="ws-title">
         {title}
       </h1>
       <p className="ws-subtitle">{description}</p>
@@ -57,11 +52,7 @@ export function WorkspacePlanStatus({
       {error && !loading && (
         <div className="ws-error-box" role="alert">
           <p className="ws-error-box__copy">{error}</p>
-          <button
-            type="button"
-            className="cta-button cta-button--primary"
-            onClick={onRetry}
-          >
+          <button type="button" className="cta-button cta-button--primary" onClick={onRetry}>
             {retryLabel}
           </button>
         </div>

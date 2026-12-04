@@ -9,5 +9,20 @@
     "react/react-in-jsx-scope": "off",
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "error"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*.{ts,tsx}", "server/**/*.ts", "api/**/*.ts"],
+      "rules": {
+        "eslint/complexity": ["error", 18],
+        "eslint/max-depth": ["error", 3]
+      }
+    },
+    {
+      "files": ["src/hooks/**/*.ts", "src/services/**/*.ts", "server/**/*.ts", "api/**/*.ts"],
+      "rules": {
+        "eslint/complexity": ["error", 15]
+      }
+    }
+  ]
 }
