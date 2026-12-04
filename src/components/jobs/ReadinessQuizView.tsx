@@ -3,7 +3,7 @@ import type { ReadinessAssessmentQuiz } from '../../types/readiness';
 
 interface ReadinessQuizViewProps {
   quiz: ReadinessAssessmentQuiz;
-  answers: Record<string, number>;
+  answers: Partial<Record<string, number>>;
   evaluating: boolean;
   onSelectAnswer: (questionId: string, optionIndex: number) => void;
   onCancel: () => void;

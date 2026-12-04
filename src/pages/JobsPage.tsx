@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { ArrowRightIcon } from '../components/BrandMark';
 import {
   NoJobsProfileView,
@@ -10,44 +10,43 @@ import { ReadinessQuizView } from '../components/jobs/ReadinessQuizView';
 import { ReadinessReportView } from '../components/jobs/ReadinessReportView';
 import { WorkspaceShell } from '../components/workspace/WorkspaceShell';
 import { useActiveCareerIntelligence } from '../hooks/useActiveCareerIntelligence';
-import {
-  evaluateCareerReadinessAnswers,
-  generateCareerReadinessQuiz,
-} from '../services/readinessClient';
-import { getActiveRegisteredUser } from '../storage/accountScope';
-import {
-  loadReadinessResult,
-  subscribeReadinessStorage,
-} from '../storage/readinessStorage';
-import type {
-  ReadinessAssessmentQuiz,
-  ReadinessEvaluationResult,
-} from '../types/readiness';
+import { useReadinessAssessment } from '../hooks/useReadinessAssessment';
+import type { CareerRecommendation } from '../types/careerIntelligence';
 
-type JobsActivePanel = 'none' | 'idle' | 'quiz' | 'report' | 'prompt';
-
-function deriveJobsViewState(input: {
-  hasCareer: boolean;
-  hasMultipleRecommendations: boolean;
-  hasQuiz: boolean;
-  hasSavedResult: boolean;
-  loading: boolean;
-  stageLoading: boolean;
-  evaluating: boolean;
+function AssessmentPanel({
+  career,
+  disciplineLabel,
+  completedMilestoneCount,
+  assessment,
+}: {
+  career: CareerRecommendation | null;
+  disciplineLabel: string;
+  completedMilestoneCount: number;
+  assessment: ReturnType<typeof useReadinessAssessment>;
 }) {
-  let activePanel: JobsActivePanel = 'none';
-  if (input.hasCareer) {
-    if (input.hasQuiz && !input.evaluating) activePanel = 'quiz';
-    else if (input.stageLoading || input.evaluating) activePanel = 'idle';
-    else if (input.hasSavedResult) activePanel = 'report';
-    else activePanel = 'prompt';
+  if (!career) return null;
+  if (assessment.quiz && !assessment.evaluating) {
+    return (
+      <ReadinessQuizView
+        quiz={assessment.quiz}
+        answers={assessment.answers}
+        evaluating={assessment.evaluating}
+        onSelectAnswer={assessment.selectAnswer}
+        onCancel={assessment.cancelQuiz}
+        onSubmit={assessment.submitAnswers}
+      />
+    );
   }
-  return {
-    isBusy: input.loading || input.stageLoading || input.evaluating,
-    activePanel,
-    showCareerSwitcher: input.hasMultipleRecommendations && !input.hasQuiz,
-    showRetakeButton: input.hasCareer && !input.hasQuiz && input.hasSavedResult,
-  };
+  if (assessment.stageLoading || assessment.evaluating) return null;
+  if (assessment.savedResult) return <ReadinessReportView result={assessment.savedResult} />;
+  return (
+    <ReadinessIntroCard
+      careerTitle={career.title}
+      disciplineLabel={disciplineLabel}
+      completedMilestoneCount={completedMilestoneCount}
+      onStart={assessment.startAssessment}
+    />
+  );
 }
 
 export function JobsPage() {
@@ -63,57 +62,11 @@ export function JobsPage() {
     switchToPersonal,
   } = useActiveCareerIntelligence();
 
-  const profileId = session.profile?.id;
-  const careerId = activeCareer?.id;
-  const assessmentKey = JSON.stringify([session.mode, session.accountUserId, profileId, careerId]);
-
-  const readSavedResult = useCallback(() => {
-    if (!profileId || !careerId) return null;
-    if (session.mode === 'personal' && session.accountUserId !== (getActiveRegisteredUser()?.id ?? null)) {
-      return null;
-    }
-    return loadReadinessResult(session.mode, profileId, careerId);
-  }, [careerId, profileId, session.accountUserId, session.mode]);
-
-  const [stateKey, setStateKey] = useState(assessmentKey);
-  const [savedResult, setSavedResult] = useState<ReadinessEvaluationResult | null>(readSavedResult);
-  const [quiz, setQuiz] = useState<ReadinessAssessmentQuiz | null>(null);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
-  const [stageLoading, setStageLoading] = useState(false);
-  const [evaluating, setEvaluating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const assessmentRequest = useRef<{ key: string; controller: AbortController } | null>(null);
-
-  if (stateKey !== assessmentKey) {
-    setStateKey(assessmentKey);
-    setSavedResult(readSavedResult());
-    setQuiz(null);
-    setAnswers({});
-    setError(null);
-    setStageLoading(false);
-    setEvaluating(false);
-  }
-
   useEffect(() => {
     document.title = activeCareer
       ? `Internships & Jobs (${activeCareer.title}) — CareerOS`
       : 'Internships & Jobs — CareerOS';
   }, [activeCareer]);
-
-  useEffect(() => {
-    const effectKey = assessmentKey;
-    const unsubscribe = subscribeReadinessStorage(() => setSavedResult(readSavedResult()));
-    return () => {
-      if (assessmentRequest.current?.key === effectKey) {
-        assessmentRequest.current.controller.abort();
-      }
-      unsubscribe();
-    };
-  }, [assessmentKey, readSavedResult]);
-
-  if (!session.profile) {
-    return <NoJobsProfileView />;
-  }
 
   const completedMilestoneTitles = plan
     ? plan.roadmap
@@ -121,87 +74,10 @@ export function JobsPage() {
         .map((m) => m.title)
     : [];
 
-  const handleStartAssessment = async () => {
-    if (!session.profile || !activeCareer) return;
-    assessmentRequest.current?.controller.abort();
-    const controller = new AbortController();
-    assessmentRequest.current = { key: assessmentKey, controller };
-    setError(null);
-    setStageLoading(true);
-    setAnswers({});
-    try {
-      const nextQuiz = await generateCareerReadinessQuiz({
-        mode: session.mode,
-        profile: session.profile,
-        career: activeCareer,
-        completedMilestoneTitles,
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      setQuiz(nextQuiz);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Could not generate readiness questions right now.',
-      );
-    } finally {
-      if (!controller.signal.aborted) setStageLoading(false);
-    }
-  };
+  const assessment = useReadinessAssessment(session, activeCareer, completedMilestoneTitles);
+  const { quiz, savedResult, error, stageLoading, evaluating, startAssessment } = assessment;
 
-  const handleSubmitAnswers = async () => {
-    if (!session.profile || !activeCareer || !quiz) return;
-    if (quiz.questions.some((q) => answers[q.id] === undefined)) {
-      setError('Select an answer for each diagnostic question before evaluating.');
-      return;
-    }
-
-    assessmentRequest.current?.controller.abort();
-    const controller = new AbortController();
-    assessmentRequest.current = { key: assessmentKey, controller };
-    setError(null);
-    setEvaluating(true);
-    try {
-      const submission = quiz.questions.map((q) => ({
-        questionId: q.id,
-        selectedIndex: answers[q.id],
-      }));
-      const evaluated = await evaluateCareerReadinessAnswers({
-        mode: session.mode,
-        profile: session.profile,
-        career: activeCareer,
-        completedMilestoneTitles,
-        quiz,
-        answers: submission,
-        signal: controller.signal,
-      });
-
-      if (controller.signal.aborted) return;
-      setSavedResult(evaluated);
-      setQuiz(null);
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Could not evaluate your responses right now.',
-      );
-    } finally {
-      if (!controller.signal.aborted) setEvaluating(false);
-    }
-  };
-
-  const { isBusy, activePanel, showCareerSwitcher, showRetakeButton } = deriveJobsViewState({
-    hasCareer: Boolean(activeCareer),
-    hasMultipleRecommendations: Boolean(plan && plan.recommendations.length > 1),
-    hasQuiz: Boolean(quiz),
-    hasSavedResult: Boolean(savedResult),
-    loading,
-    stageLoading,
-    evaluating,
-  });
+  if (!session.profile) return <NoJobsProfileView />;
 
   return (
     <WorkspaceShell
@@ -233,12 +109,12 @@ export function JobsPage() {
             </p>
           </div>
 
-          {showRetakeButton && (
+          {activeCareer && !quiz && savedResult && (
             <div className="dashboard-header__actions">
               <button
                 type="button"
                 className="cta-button cta-button--primary dashboard-compact-cta"
-                onClick={() => void handleStartAssessment()}
+                onClick={startAssessment}
                 disabled={stageLoading}
               >
                 <span>{stageLoading ? 'Preparing questions…' : 'Retake Assessment'}</span>
@@ -250,7 +126,7 @@ export function JobsPage() {
           )}
         </header>
 
-        {showCareerSwitcher && plan && (
+        {plan && plan.recommendations.length > 1 && !quiz && (
           <ReadinessCareerSwitcher
             recommendations={plan.recommendations}
             activeCareerId={activeCareer?.id}
@@ -258,7 +134,7 @@ export function JobsPage() {
           />
         )}
 
-        {isBusy && (
+        {(loading || stageLoading || evaluating) && (
           <div className="ws-loading" role="status" aria-live="polite">
             <p className="ws-loading__title">
               {getLoadingStatusMessage(evaluating, stageLoading, activeCareer?.title)}
@@ -273,34 +149,12 @@ export function JobsPage() {
           </div>
         )}
 
-        {activePanel === 'quiz' && quiz && (
-          <ReadinessQuizView
-            quiz={quiz}
-            answers={answers}
-            evaluating={evaluating}
-            onSelectAnswer={(questionId, optionIndex) =>
-              setAnswers((prev) => ({ ...prev, [questionId]: optionIndex }))
-            }
-            onCancel={() => {
-              setQuiz(null);
-              setError(null);
-            }}
-            onSubmit={() => void handleSubmitAnswers()}
-          />
-        )}
-
-        {activePanel === 'report' && savedResult && (
-          <ReadinessReportView result={savedResult} />
-        )}
-
-        {activePanel === 'prompt' && activeCareer && (
-          <ReadinessIntroCard
-            careerTitle={activeCareer.title}
-            disciplineLabel={session.profile.academicDiscipline.label}
-            completedMilestoneCount={completedMilestoneTitles.length}
-            onStart={() => void handleStartAssessment()}
-          />
-        )}
+        <AssessmentPanel
+          career={activeCareer}
+          disciplineLabel={session.profile.academicDiscipline.label}
+          completedMilestoneCount={completedMilestoneTitles.length}
+          assessment={assessment}
+        />
       </section>
     </WorkspaceShell>
   );
