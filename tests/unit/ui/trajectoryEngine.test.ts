@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import * as THREE from 'three';
 import { REDUCED_DRAW_COUNT, createTrajectoryGeometry } from '../../../src/visual/trajectoryGeometry';
@@ -110,6 +111,16 @@ test('createTrajectoryGeometry constructs stratified buffer attributes determini
   expect(REDUCED_DRAW_COUNT).toBe(1850);
   g1.dispose();
   g2.dispose();
+});
+
+test('preserves every particle attribute in the verified trajectory geometry', () => {
+  const geometry = createTrajectoryGeometry();
+  const hash = createHash('sha256');
+  for (const name of Object.keys(geometry.attributes).toSorted()) {
+    hash.update(JSON.stringify(Array.from(geometry.getAttribute(name).array)));
+  }
+  expect(hash.digest('hex')).toBe('eeaca00c5dcd5aa8c2f9db10b023d976ceb8da3264e525f6f82c1cdcf300361a');
+  geometry.dispose();
 });
 
 test('createTrajectoryEngine animates, steps adaptive quality, responds to visibility and WebGL context events, and disposes cleanly', () => {
