@@ -32,7 +32,7 @@ export class AiServiceError extends Error {
   }
 }
 
-export type ActiveAiProvider = 'groq' | 'gemini';
+type ActiveAiProvider = 'groq' | 'gemini';
 
 export interface AiRuntimeConfig {
   provider: ActiveAiProvider | null;
