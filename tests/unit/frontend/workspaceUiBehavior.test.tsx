@@ -167,6 +167,32 @@ test('WorkspaceShell formats Guest, Registered, and Demo badges and Groq/Sample 
   expect(screen.getByText('Sample Offline Plan')).toBeTruthy();
   expect(screen.getByText('Return to account')).toBeTruthy();
   expect(screen.getByText('Showing offline fallback')).toBeTruthy();
+
+  authMock.user = { id: 'usr-1', name: '', email: 'aarav@example.test' };
+  rerender(
+    <MemoryRouter>
+      <WorkspaceShell
+        session={{
+          mode: 'personal',
+          accessMode: 'registered',
+          accountUserId: 'usr-1',
+          accountUserName: '',
+          demoPersonaTitle: null,
+          profile,
+          hasPersonalProfile: true,
+          storageAvailable: true,
+        }}
+        plan={groqPlan}
+        loading={false}
+        fallbackNotice={null}
+        onRegenerate={vi.fn()}
+        onSwitchToPersonal={vi.fn()}
+      >
+        <div>Body</div>
+      </WorkspaceShell>
+    </MemoryRouter>,
+  );
+  expect(screen.getByText('Registered')).toBeTruthy();
 });
 
 test('JobsPage aborts an in-flight readiness request when the active career changes', async () => {

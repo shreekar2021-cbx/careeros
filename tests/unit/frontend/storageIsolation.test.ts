@@ -301,8 +301,13 @@ describe('career and readiness progress', () => {
         },
       },
     }));
+    const validReport = evaluateDemoReadiness(profile, career, []);
     localStorage.setItem('careeros.v1.readiness.personal', JSON.stringify({
-      byCareerId: { invalid: { schemaVersion: 1 } },
+      byCareerId: {
+        invalid: { schemaVersion: 1 },
+        missingArrays: { schemaVersion: 1, careerId: 'missingArrays', summary: 'x', questionFeedback: [], discoveryPlatforms: [] },
+        [selectedCareerId]: validReport,
+      },
     }));
 
     expect(careers.loadCachedCareerPlan('personal', id, fingerprint, 'bad')).toBeNull();
@@ -312,5 +317,7 @@ describe('career and readiness progress', () => {
       resourceStatuses: { r1: 'completed' },
     });
     expect(readiness.loadReadinessResult('personal', id, 'invalid')).toBeNull();
+    expect(readiness.loadReadinessResult('personal', id, 'missingArrays')).toBeNull();
+    expect(readiness.loadReadinessResult('personal', id, selectedCareerId)).toEqual(validReport);
   });
 });

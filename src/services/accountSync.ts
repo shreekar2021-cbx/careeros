@@ -3,8 +3,10 @@ import {
   computeClientProfileFingerprint,
   getSelectedCareerId,
   hydrateAccountCareerCache,
+  isStoredPlanEnvelope,
   loadPersonalCacheForSync,
 } from '../storage/careerIntelligenceStorage';
+import { normalizeStudentProfile } from '../storage/profileNormalization';
 import {
   clearRegisteredLocalProfile,
   hydrateRegisteredAccountProfile,
@@ -13,6 +15,7 @@ import {
 import {
   clearAccountReadinessCache,
   hydrateAccountReadinessResults,
+  isStoredReadinessEntry,
   loadAllPersonalReadinessResults,
 } from '../storage/readinessStorage';
 import {
@@ -47,6 +50,7 @@ export interface PersistedAccountStatePayload {
 }
 
 export interface AccountStatePatch {
+  expectedUserId?: string;
   profile?: StudentProfile | null;
   activeCareerId?: string | null;
   plans?: CareerIntelligencePlan[];
@@ -78,16 +82,33 @@ function isAuthenticatedAccountUser(value: unknown): value is AuthenticatedAccou
   );
 }
 
-function isPersistedAccountStatePayload(value: unknown): value is PersistedAccountStatePayload {
+function isValidProgressEntryRecord(value: unknown): boolean {
   return (
     isPlainRecord(value) &&
-    (value.profile === null || isPlainRecord(value.profile)) &&
-    (value.activeCareerId === null || typeof value.activeCareerId === 'string') &&
-    Array.isArray(value.plans) &&
-    isPlainRecord(value.progressByCareerId) &&
-    isPlainRecord(value.readinessByCareerId) &&
-    (value.updatedAt === null || typeof value.updatedAt === 'string')
+    Array.isArray(value.completedMilestoneIds) &&
+    value.completedMilestoneIds.every((id) => typeof id === 'string') &&
+    isPlainRecord(value.resourceStatuses)
   );
+}
+
+function isPersistedAccountStatePayload(value: unknown): value is PersistedAccountStatePayload {
+  if (!isPlainRecord(value)) return false;
+  if (value.profile !== null && normalizeStudentProfile(value.profile) === null) return false;
+  if (value.activeCareerId !== null && typeof value.activeCareerId !== 'string') return false;
+  if (!Array.isArray(value.plans) || !value.plans.every(isStoredPlanEnvelope)) return false;
+  if (
+    !isPlainRecord(value.progressByCareerId) ||
+    !Object.values(value.progressByCareerId).every(isValidProgressEntryRecord)
+  ) {
+    return false;
+  }
+  if (
+    !isPlainRecord(value.readinessByCareerId) ||
+    !Object.values(value.readinessByCareerId).every(isStoredReadinessEntry)
+  ) {
+    return false;
+  }
+  return value.updatedAt === null || typeof value.updatedAt === 'string';
 }
 
 function isAuthenticatedAccountResponse(
@@ -132,10 +153,22 @@ export async function fetchAuthenticatedAccountState(signal?: AbortSignal): Prom
   }
 }
 
-export async function syncRegisteredAccountPatch(
+export interface AccountPatchSyncResult {
+  ok: boolean;
+  status: number;
+  account: {
+    user: AuthenticatedAccountUser;
+    state: PersistedAccountStatePayload;
+  } | null;
+}
+
+export async function syncRegisteredAccountPatchWithState(
   patch: AccountStatePatch,
-): Promise<boolean> {
-  if (!getActiveRegisteredUser()) return false;
+): Promise<AccountPatchSyncResult> {
+  const activeUser = getActiveRegisteredUser();
+  if (!activeUser || (patch.expectedUserId !== undefined && activeUser.id !== patch.expectedUserId)) {
+    return { ok: false, status: 409, account: null };
+  }
 
   try {
     const res = await fetch('/api/account/state', {
@@ -144,10 +177,24 @@ export async function syncRegisteredAccountPatch(
       credentials: 'same-origin',
       body: JSON.stringify(patch),
     });
-    return res.ok;
+    if (!res.ok) {
+      return { ok: false, status: res.status, account: null };
+    }
+    const data: unknown = await res.json().catch(() => null);
+    return {
+      ok: true,
+      status: res.status,
+      account: isAuthenticatedAccountResponse(data) ? data : null,
+    };
   } catch {
-    return false;
+    return { ok: false, status: 0, account: null };
   }
+}
+
+export async function syncRegisteredAccountPatch(
+  patch: AccountStatePatch,
+): Promise<boolean> {
+  return (await syncRegisteredAccountPatchWithState(patch)).ok;
 }
 
 export function hydrateAccountStores(

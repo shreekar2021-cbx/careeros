@@ -331,4 +331,15 @@ describe('account entrypoint and repository with a fixture PostgreSQL adapter', 
     expect(await response.json()).toMatchObject({ code: 'DATABASE_NOT_CONFIGURED' });
     expect(storage.query).not.toHaveBeenCalled();
   });
+
+  it('rejects account state writes whose expectedUserId differs from the signed-in session cookie', async () => {
+    const { PUT } = await import('../../api/account/state.js');
+    const response = await PUT(write({
+      expectedUserId: 'different-user-id',
+      profile: fixtureProfile,
+    }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'ACCOUNT_SESSION_MISMATCH' });
+    expect(storage.connect).not.toHaveBeenCalled();
+  });
 });

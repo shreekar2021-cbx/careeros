@@ -51,11 +51,12 @@ export function subscribeCareerProgress(listener: () => void): () => void {
   };
 }
 
-function isStoredPlanEnvelope(value: unknown): value is CareerIntelligencePlan {
+export function isStoredPlanEnvelope(value: unknown): value is CareerIntelligencePlan {
   return (
     isPlainRecord(value) &&
     value.schemaVersion === 1 &&
     typeof value.profileFingerprint === 'string' &&
+    (value.selectedCareerId === undefined || typeof value.selectedCareerId === 'string') &&
     Array.isArray(value.recommendations) &&
     Array.isArray(value.roadmap)
   );

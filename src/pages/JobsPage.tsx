@@ -82,7 +82,7 @@ export function JobsPage() {
   const [stageLoading, setStageLoading] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const assessmentRequest = useRef<AbortController | null>(null);
+  const assessmentRequest = useRef<{ key: string; controller: AbortController } | null>(null);
 
   if (stateKey !== assessmentKey) {
     setStateKey(assessmentKey);
@@ -101,12 +101,15 @@ export function JobsPage() {
   }, [activeCareer]);
 
   useEffect(() => {
+    const effectKey = assessmentKey;
     const unsubscribe = subscribeReadinessStorage(() => setSavedResult(readSavedResult()));
     return () => {
-      assessmentRequest.current?.abort();
+      if (assessmentRequest.current?.key === effectKey) {
+        assessmentRequest.current.controller.abort();
+      }
       unsubscribe();
     };
-  }, [readSavedResult]);
+  }, [assessmentKey, readSavedResult]);
 
   if (!session.profile) {
     return <NoJobsProfileView />;
@@ -120,9 +123,9 @@ export function JobsPage() {
 
   const handleStartAssessment = async () => {
     if (!session.profile || !activeCareer) return;
-    assessmentRequest.current?.abort();
+    assessmentRequest.current?.controller.abort();
     const controller = new AbortController();
-    assessmentRequest.current = controller;
+    assessmentRequest.current = { key: assessmentKey, controller };
     setError(null);
     setStageLoading(true);
     setAnswers({});
@@ -155,9 +158,9 @@ export function JobsPage() {
       return;
     }
 
-    assessmentRequest.current?.abort();
+    assessmentRequest.current?.controller.abort();
     const controller = new AbortController();
-    assessmentRequest.current = controller;
+    assessmentRequest.current = { key: assessmentKey, controller };
     setError(null);
     setEvaluating(true);
     try {

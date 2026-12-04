@@ -319,3 +319,191 @@ test('discards stale signUpWithEmail responses and reports signUp failures clean
   );
   expect(netErr).toEqual({ ok: false, error: 'Network error while creating your account.' });
 });
+
+test('ignores concurrent signUp completion after signOut without issuing guest migration PUT', async () => {
+  const guestProfile = personalProfile();
+  saveCompletedPersonalProfile(guestProfile);
+  let resolveAccountState!: (res: Response) => void;
+  let putCalls = 0;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/health')) {
+        return Response.json({
+          ok: true,
+          aiConfigured: true,
+          provider: 'groq',
+          model: 'openai/gpt-oss-120b',
+          fallbackAvailable: false,
+          authConfigured: true,
+          databaseConfigured: true,
+        });
+      }
+      if (url.startsWith('/api/account/state') && init?.method === 'PUT') {
+        putCalls += 1;
+        return new Response(null, { status: 409 });
+      }
+      if (url.startsWith('/api/account/state')) {
+        if (authApiMocks.signUpEmail.mock.calls.length === 0) {
+          return new Response(null, { status: 401 });
+        }
+        return new Promise<Response>((resolve) => {
+          resolveAccountState = resolve;
+        });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+
+  const { result } = renderHook(() => useAuth(), { wrapper: Wrapper });
+  await waitFor(() => expect(result.current.authChecked).toBe(true));
+
+  authApiMocks.signUpEmail.mockResolvedValueOnce({ data: { user: alice }, error: null });
+  const signUpPromise = result.current.signUpWithEmail({
+    name: alice.name,
+    email: alice.email,
+    password: 'password123',
+    carryForwardGuest: true,
+  });
+
+  await waitFor(() => expect(resolveAccountState).toBeTypeOf('function'));
+  await act(async () => {
+    await result.current.signOutAccount();
+  });
+
+  resolveAccountState(
+    Response.json({
+      user: alice,
+      state: {
+        profile: null,
+        activeCareerId: null,
+        plans: [],
+        progressByCareerId: {},
+        readinessByCareerId: {},
+        updatedAt: null,
+      },
+    }),
+  );
+
+  const outcome = await signUpPromise;
+  expect(outcome).toEqual({ ok: false });
+  expect(result.current.user).toBeNull();
+  expect(getActiveRegisteredUser()).toBeNull();
+  expect(putCalls).toBe(0);
+});
+
+test('hydrates directly from migration PUT payload and rejects cross-tab session owner conflict', async () => {
+  const guestProfile = personalProfile();
+  saveCompletedPersonalProfile(guestProfile);
+  let getCountAfterSignUp = 0;
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/health')) {
+        return Response.json({
+          ok: true,
+          aiConfigured: true,
+          provider: 'groq',
+          model: 'openai/gpt-oss-120b',
+          fallbackAvailable: false,
+          authConfigured: true,
+          databaseConfigured: true,
+        });
+      }
+      if (url.startsWith('/api/account/state') && init?.method === 'PUT') {
+        const parsed = JSON.parse(String(init.body ?? '{}')) as { expectedUserId?: string };
+        if (parsed.expectedUserId === alice.id) {
+          return Response.json({
+            user: alice,
+            state: {
+              profile: guestProfile,
+              activeCareerId: null,
+              plans: [],
+              progressByCareerId: {},
+              readinessByCareerId: {},
+              updatedAt: guestProfile.updatedAt,
+            },
+          });
+        }
+        return Response.json({ error: 'Mismatch', code: 'ACCOUNT_SESSION_MISMATCH' }, { status: 409 });
+      }
+      if (url.startsWith('/api/account/state')) {
+        if (authApiMocks.signUpEmail.mock.calls.length === 0) {
+          return new Response(null, { status: 401 });
+        }
+        getCountAfterSignUp += 1;
+        if (getCountAfterSignUp === 1) {
+          return Response.json({
+            user: alice,
+            state: {
+              profile: null,
+              activeCareerId: null,
+              plans: [],
+              progressByCareerId: {},
+              readinessByCareerId: {},
+              updatedAt: null,
+            },
+          });
+        }
+        return new Response(null, { status: 503 });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+
+  const { result } = renderHook(() => useAuth(), { wrapper: Wrapper });
+  await waitFor(() => expect(result.current.authChecked).toBe(true));
+
+  authApiMocks.signUpEmail.mockResolvedValueOnce({ data: { user: alice }, error: null });
+  let res: Awaited<ReturnType<typeof result.current.signUpWithEmail>> | undefined;
+  await act(async () => {
+    res = await result.current.signUpWithEmail({
+      name: alice.name,
+      email: alice.email,
+      password: 'password123',
+      carryForwardGuest: true,
+    });
+  });
+  expect(res).toEqual({ ok: true, hasSavedProfile: true });
+  expect(getCountAfterSignUp).toBe(1);
+
+  const bob = { id: 'ctx-bob', name: 'Bob', email: 'bob@example.test' };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith('/api/account/state') && init?.method === 'PUT') {
+        return Response.json({ error: 'Mismatch', code: 'ACCOUNT_SESSION_MISMATCH' }, { status: 409 });
+      }
+      if (url.startsWith('/api/account/state')) {
+        return Response.json({
+          user: bob,
+          state: {
+            profile: null,
+            activeCareerId: null,
+            plans: [],
+            progressByCareerId: {},
+            readinessByCareerId: {},
+            updatedAt: null,
+          },
+        });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+  authApiMocks.signUpEmail.mockResolvedValueOnce({ data: { user: bob }, error: null });
+  await act(async () => {
+    res = await result.current.signUpWithEmail({
+      name: bob.name,
+      email: bob.email,
+      password: 'password123',
+      carryForwardGuest: true,
+    });
+  });
+  expect(res?.ok).toBe(false);
+  expect(res?.error).toContain('session changed');
+});

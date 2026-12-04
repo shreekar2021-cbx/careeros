@@ -283,6 +283,7 @@ export const ReadinessRequestSchema = z.discriminatedUnion('action', [
 ]);
 
 export const AccountStatePutSchema = z.object({
+  expectedUserId: z.string().trim().min(1).max(120).optional(),
   profile: StudentProfileInputSchema.nullable().optional(),
   activeCareerId: z.string().trim().min(1).max(80).nullable().optional(),
   plans: z.array(PersistedCareerPlanSchema).max(6).optional(),

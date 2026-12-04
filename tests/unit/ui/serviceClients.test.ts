@@ -145,10 +145,22 @@ describe('account HTTP client', () => {
   it('rejects malformed health and account state payloads at the boundary', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(Response.json({ ok: 'yes', aiConfigured: true }))
-      .mockResolvedValueOnce(Response.json({ user: { id: 42 }, state: {} }));
+      .mockResolvedValueOnce(Response.json({ user: { id: 42 }, state: {} }))
+      .mockResolvedValueOnce(Response.json({
+        user,
+        state: {
+          profile: null,
+          activeCareerId: null,
+          plans: [null],
+          progressByCareerId: {},
+          readinessByCareerId: {},
+          updatedAt: null,
+        },
+      }));
     vi.stubGlobal('fetch', fetcher);
 
     await expect(fetchRuntimeCapabilities()).resolves.toBeNull();
+    await expect(fetchAuthenticatedAccountState()).resolves.toBeNull();
     await expect(fetchAuthenticatedAccountState()).resolves.toBeNull();
   });
 });

@@ -299,6 +299,13 @@ export async function handleAccountStatePutWebRequest(req: Request, fallbackIp =
       return jsonResponse(400, { error: 'Invalid account state update payload.', code: 'INVALID_ACCOUNT_PAYLOAD' });
     }
 
+    if (payload.data.expectedUserId !== undefined && payload.data.expectedUserId !== user.id) {
+      return jsonResponse(409, {
+        error: 'Signed-in account changed before your update could be saved.',
+        code: 'ACCOUNT_SESSION_MISMATCH',
+      });
+    }
+
     const state = await saveAccountState(user.id, payload.data);
     return jsonResponse(200, { user, state });
   } catch (error) {

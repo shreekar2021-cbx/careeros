@@ -15,7 +15,7 @@ import {
   fetchAuthenticatedAccountState,
   fetchRuntimeCapabilities,
   hydrateAccountStores,
-  syncRegisteredAccountPatch,
+  syncRegisteredAccountPatchWithState,
   type PersistedAccountStatePayload,
 } from '../services/accountSync';
 import {
@@ -54,21 +54,58 @@ interface AuthContextValue {
   refreshAccountSession: () => Promise<void>;
 }
 
+interface GuestMigrationOutcome {
+  account: { user: AuthenticatedAccountUser; state: PersistedAccountStatePayload } | null;
+  conflict: boolean;
+}
+
 async function syncGuestProfileAfterSignUp(
   loaded: { user: AuthenticatedAccountUser; state: PersistedAccountStatePayload },
   revision: number,
   isCurrentRevision: (rev: number) => boolean,
-): Promise<{ user: AuthenticatedAccountUser; state: PersistedAccountStatePayload } | null> {
+): Promise<GuestMigrationOutcome | null> {
   const migration = buildGuestMigrationPatch();
-  if (!migration) return loaded;
+  if (!migration) return { account: loaded, conflict: false };
 
-  const pushed = await syncRegisteredAccountPatch(migration);
+  const pushed = await syncRegisteredAccountPatchWithState({
+    ...migration,
+    expectedUserId: loaded.user.id,
+  });
   if (!isCurrentRevision(revision)) return null;
-  if (!pushed) return loaded;
+  if (!pushed.ok) {
+    return pushed.status === 409 ? { account: null, conflict: true } : { account: loaded, conflict: false };
+  }
+
+  if (pushed.account) {
+    if (pushed.account.user.id !== loaded.user.id) {
+      return { account: null, conflict: true };
+    }
+    return { account: pushed.account, conflict: false };
+  }
 
   const reloaded = await fetchAuthenticatedAccountState();
   if (!isCurrentRevision(revision)) return null;
-  return reloaded ?? loaded;
+  if (reloaded) {
+    if (reloaded.user.id !== loaded.user.id) {
+      return { account: null, conflict: true };
+    }
+    return { account: reloaded, conflict: false };
+  }
+
+  return {
+    account: {
+      user: loaded.user,
+      state: {
+        profile: migration.profile ?? loaded.state.profile,
+        activeCareerId: migration.activeCareerId ?? loaded.state.activeCareerId,
+        plans: migration.plans ?? loaded.state.plans,
+        progressByCareerId: migration.progressByCareerId ?? loaded.state.progressByCareerId,
+        readinessByCareerId: migration.readinessByCareerId ?? loaded.state.readinessByCareerId,
+        updatedAt: loaded.state.updatedAt,
+      },
+    },
+    conflict: false,
+  };
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -259,9 +296,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             (rev) => rev === sessionRevision.current,
           );
           if (!migrated) return { ok: false };
-          finalLoaded = migrated;
-          if (migrated !== loaded) {
-            applyServerState(migrated.user, migrated.state, true);
+          if (migrated.conflict || !migrated.account) {
+            return {
+              ok: false,
+              error: 'Active account session changed before guest migration finished. Please sign in again.',
+            };
+          }
+          finalLoaded = migrated.account;
+          if (migrated.account !== loaded) {
+            applyServerState(migrated.account.user, migrated.account.state, true);
           }
         }
 

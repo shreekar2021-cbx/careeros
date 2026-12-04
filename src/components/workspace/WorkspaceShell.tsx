@@ -38,8 +38,8 @@ function formatWorkspaceModeLabel(
   if (session.mode === 'demo') {
     return `Demo · ${session.demoPersonaTitle ?? 'Student Preview'}`;
   }
-  if (session.accessMode === 'registered' && userName) {
-    return `Registered · ${userName}`;
+  if (session.accessMode === 'registered') {
+    return userName?.trim() ? `Registered · ${userName}` : 'Registered';
   }
   return 'Guest Mode · Local Progress';
 }

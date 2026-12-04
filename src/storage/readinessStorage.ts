@@ -30,33 +30,77 @@ export function subscribeReadinessStorage(listener: () => void): () => void {
   };
 }
 
-function isStoredReadinessEntry(value: unknown): value is ReadinessEvaluationResult {
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+function isQuestionFeedbackEntry(value: unknown): boolean {
+  return (
+    isPlainRecord(value) &&
+    typeof value.questionId === 'string' &&
+    typeof value.prompt === 'string' &&
+    typeof value.topic === 'string' &&
+    typeof value.selectedOption === 'string' &&
+    typeof value.assessment === 'string' &&
+    typeof value.isStrong === 'boolean'
+  );
+}
+
+function isDiscoveryPlatformEntry(value: unknown): boolean {
+  return (
+    isPlainRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.url === 'string' &&
+    typeof value.focus === 'string' &&
+    typeof value.howToUse === 'string'
+  );
+}
+
+export function isStoredReadinessEntry(value: unknown): value is ReadinessEvaluationResult {
   return (
     isPlainRecord(value) &&
     value.schemaVersion === 1 &&
     typeof value.careerId === 'string' &&
     typeof value.summary === 'string' &&
+    isStringArray(value.verifiedStrengths) &&
+    isStringArray(value.skillGaps) &&
+    isStringArray(value.preparationActions) &&
     Array.isArray(value.questionFeedback) &&
-    Array.isArray(value.discoveryPlatforms)
+    value.questionFeedback.every(isQuestionFeedbackEntry) &&
+    Array.isArray(value.discoveryPlatforms) &&
+    value.discoveryPlatforms.every(isDiscoveryPlatformEntry)
   );
 }
 
-function parseScopedReadinessMap(raw: unknown): ScopedReadinessMap | null {
+function parseScopedReadinessMap(raw: unknown): {
+  map: ScopedReadinessMap;
+  discardedMalformed: boolean;
+} | null {
   if (!isPlainRecord(raw) || !isPlainRecord(raw.byCareerId)) return null;
   const byCareerId: Record<string, ReadinessEvaluationResult> = {};
+  let discardedMalformed = false;
   for (const [careerId, entry] of Object.entries(raw.byCareerId)) {
     if (isStoredReadinessEntry(entry)) {
       byCareerId[careerId] = entry;
+    } else {
+      discardedMalformed = true;
     }
   }
-  return { byCareerId };
+  return { map: { byCareerId }, discardedMalformed };
 }
 
 function readReadinessMap(scope: string): ScopedReadinessMap | null {
-  const parsed = parseScopedReadinessMap(
-    parseStorageJson(readStorageItem(`${READINESS_KEY_PREFIX}${scope}`)),
-  );
-  return parsed ?? memoryReadiness.get(scope) ?? null;
+  const storageKey = `${READINESS_KEY_PREFIX}${scope}`;
+  const parsed = parseScopedReadinessMap(parseStorageJson(readStorageItem(storageKey)));
+  if (parsed) {
+    if (parsed.discardedMalformed) {
+      memoryReadiness.set(scope, parsed.map);
+      writeStorageItem(storageKey, JSON.stringify(parsed.map));
+    }
+    return parsed.map;
+  }
+  return memoryReadiness.get(scope) ?? null;
 }
 
 export function loadReadinessResult(
@@ -102,7 +146,13 @@ export function hydrateAccountReadinessResults(
 ): void {
   const scope = `account.${userId}`;
   const storageKey = `${READINESS_KEY_PREFIX}${scope}`;
-  const nextMap: ScopedReadinessMap = { byCareerId: { ...readinessByCareerId } };
+  const validated: Record<string, ReadinessEvaluationResult> = {};
+  for (const [careerId, entry] of Object.entries(readinessByCareerId)) {
+    if (isStoredReadinessEntry(entry)) {
+      validated[careerId] = entry;
+    }
+  }
+  const nextMap: ScopedReadinessMap = { byCareerId: validated };
   memoryReadiness.set(scope, nextMap);
   writeStorageItem(storageKey, JSON.stringify(nextMap));
   notifyReadinessListeners();

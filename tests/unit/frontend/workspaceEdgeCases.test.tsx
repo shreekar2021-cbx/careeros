@@ -124,17 +124,22 @@ test('demoReadinessSamples and onboardingConfig label helpers cover all bands an
     career,
     quiz.questions.map((q) => ({ questionId: q.id, selectedIndex: 3 })),
   );
-  expect(['Early Foundation', 'Building Momentum']).toContain(allWeak.readinessBand);
+  expect(allWeak.readinessBand).toBe('Early Foundation');
 
-  const allStrong = evaluateDemoReadiness(
+  const threeStrong = evaluateDemoReadiness(
     commerce.profile,
     career,
     quiz.questions.map((q) => ({ questionId: q.id, selectedIndex: 0 })),
   );
-  expect(['Early Foundation', 'Building Momentum', 'Internship Ready', 'Entry-Role Competitive']).toContain(
-    allStrong.readinessBand,
+  expect(threeStrong.readinessBand).toBe('Internship Ready');
+
+  const fourStrong = evaluateDemoReadiness(
+    commerce.profile,
+    career,
+    quiz.questions.map((q, idx) => ({ questionId: q.id, selectedIndex: idx === 3 ? 1 : 0 })),
   );
-  expect(allStrong.questionFeedback.length).toBe(quiz.questions.length);
+  expect(fourStrong.readinessBand).toBe('Entry-Role Competitive');
+  expect(fourStrong.questionFeedback.length).toBe(quiz.questions.length);
 
   expect(getEducationLabel(null)).toBe('Not specified');
   expect(getEducationLabel('other', '  Bootcamp Grad ')).toBe('Other — Bootcamp Grad');
