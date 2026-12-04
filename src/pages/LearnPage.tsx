@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { LearningResourceContent } from '../components/workspace/LearningResourceContent';
+import { WorkspaceEmptyState, WorkspacePlanStatus } from '../components/workspace/WorkspacePlanStates';
 import { WorkspaceShell } from '../components/workspace/WorkspaceShell';
 import { useActiveCareerIntelligence } from '../hooks/useActiveCareerIntelligence';
 import type { LearningResource } from '../types/careerIntelligence';
@@ -29,75 +30,12 @@ export function LearnPage() {
         key={resource.id}
         className={featured ? 'first-resource-panel' : 'learn-resource-row'}
       >
-        <div className="first-resource-panel__top">
-          <div>
-            <p className={`ws-eyebrow${featured ? ' ws-eyebrow--amber' : ''}`}>
-              {featured
-                ? 'Start here · First free learning resource'
-                : 'Follow-on free resource'}
-            </p>
-            <h2 className="first-resource-panel__title">{resource.title}</h2>
-            <p className="first-resource-panel__platform">
-              {resource.platform} · {resource.costLabel} · {resource.estimatedDuration}
-            </p>
-          </div>
-
-          <span className={`resource-status resource-status--${status}`}>
-            {status === 'completed'
-              ? 'Completed'
-              : status === 'in_progress'
-                ? 'In progress'
-                : 'Not started'}
-          </span>
-        </div>
-
-        <p className="first-resource-panel__reason">{resource.reasonRecommended}</p>
-
-        <div className="first-resource-panel__skills">
-          <span className="career-detail-block__label">Skills covered</span>
-          <ul className="ws-tag-list">
-            {resource.skillsCovered.map((skill) => (
-              <li key={skill} className="ws-tag">
-                {skill}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <div className="first-resource-panel__actions">
-          <a
-            href={resource.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`cta-button ${featured ? 'cta-button--primary' : 'cta-button--secondary'}`}
-            onClick={() => {
-              if (status === 'not_started') {
-                updateResourceStatus(resource.id, 'in_progress');
-              }
-            }}
-          >
-            <span>Start Learning</span>
-            <span className="cta-button__arrow">↗</span>
-          </a>
-
-          <button
-            type="button"
-            aria-pressed={status === 'completed'}
-            className={
-              featured ? 'cta-button cta-button--secondary' : 'nav-ghost-button'
-            }
-            onClick={() =>
-              updateResourceStatus(
-                resource.id,
-                status === 'completed' ? 'in_progress' : 'completed',
-              )
-            }
-          >
-            {status === 'completed' ? 'Completed ✓' : 'Mark as Completed'}
-          </button>
-
-          <span className="learn-url-preview">{resource.url}</span>
-        </div>
+        <LearningResourceContent
+          resource={resource}
+          status={status}
+          placement={featured ? 'featured' : 'supporting'}
+          onUpdateStatus={updateResourceStatus}
+        />
       </article>
     );
   };
@@ -113,28 +51,11 @@ export function LearnPage() {
     >
       <section aria-labelledby="learn-heading">
         {!session.profile ? (
-          <div className="ws-empty-state">
-            <h1
-              id="learn-heading"
-              data-route-heading="true"
-              tabIndex={-1}
-              className="ws-title"
-            >
-              No learning resources loaded.
-            </h1>
-            <p className="ws-subtitle">
-              Complete onboarding or load a demo student profile to receive curated free
-              learning resources tailored to your path.
-            </p>
-            <div className="ws-error-box__actions">
-              <Link to="/onboarding" className="cta-button cta-button--primary">
-                Begin Your Journey
-              </Link>
-              <Link to="/demo" className="cta-button cta-button--secondary">
-                Explore Demo
-              </Link>
-            </div>
-          </div>
+          <WorkspaceEmptyState
+            headingId="learn-heading"
+            title="No learning resources loaded."
+            description="Complete onboarding or load a demo student profile to receive curated free learning resources tailored to your path."
+          />
         ) : (
           <>
             <header className="ws-page-header">
@@ -155,26 +76,14 @@ export function LearnPage() {
               </p>
             </header>
 
-            {loading && !plan && (
-              <div className="ws-loading" role="status" aria-live="polite">
-                <div className="ws-loading__bar" />
-                <p className="ws-loading__title">
-                  Curating verified free learning resources…
-                </p>
-              </div>
-            )}
-
-            {error && !loading && !plan && (
-              <div className="ws-error-box" role="alert">
-                <p className="ws-error-box__copy">{error}</p>
-                <button
-                  type="button"
-                  className="cta-button cta-button--primary"
-                  onClick={regenerate}
-                >
-                  Retry
-                </button>
-              </div>
+            {!plan && (
+              <WorkspacePlanStatus
+                loading={loading}
+                loadingLabel="Curating verified free learning resources…"
+                error={error}
+                retryLabel="Retry"
+                onRetry={regenerate}
+              />
             )}
 
             {plan && (

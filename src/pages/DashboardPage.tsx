@@ -2,99 +2,12 @@ import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRightIcon } from '../components/BrandMark';
 import { CareerSelectorSection } from '../components/dashboard/CareerSelectorSection';
+import { LearningResourceContent } from '../components/workspace/LearningResourceContent';
 import { WorkspaceShell } from '../components/workspace/WorkspaceShell';
 import { useActiveCareerIntelligence } from '../hooks/useActiveCareerIntelligence';
-
-import type { LearningResource, ResourceProgressStatus } from '../types/careerIntelligence';
+import { summarizeRoadmapProgress } from '../utils/roadmapProgress';
 
 const ROADMAP_PREVIEW_COUNT = 3;
-
-const RESOURCE_STATUS_LABELS: Record<ResourceProgressStatus, string> = {
-  completed: 'Completed',
-  in_progress: 'In progress',
-  not_started: 'Ready to start',
-};
-
-interface FirstLearningResourcePanelProps {
-  resource: LearningResource;
-  status: ResourceProgressStatus;
-  onUpdateStatus: (resourceId: string, status: ResourceProgressStatus) => void;
-}
-
-function FirstLearningResourcePanel({
-  resource,
-  status,
-  onUpdateStatus,
-}: FirstLearningResourcePanelProps) {
-  return (
-    <section className="first-resource-panel" aria-labelledby="first-resource-heading">
-      <div className="first-resource-panel__top">
-        <div>
-          <p className="ws-eyebrow ws-eyebrow--amber">
-            Start here · First free learning resource
-          </p>
-          <h2 id="first-resource-heading" className="first-resource-panel__title">
-            {resource.title}
-          </h2>
-          <p className="first-resource-panel__platform">
-            {resource.platform} · {resource.costLabel} · {resource.estimatedDuration}
-          </p>
-        </div>
-
-        <span className={`resource-status resource-status--${status}`}>
-          {RESOURCE_STATUS_LABELS[status]}
-        </span>
-      </div>
-
-      <p className="first-resource-panel__reason">{resource.reasonRecommended}</p>
-
-      <div className="first-resource-panel__skills">
-        <span className="career-detail-block__label">Skills covered</span>
-        <ul className="ws-tag-list">
-          {resource.skillsCovered.map((skill) => (
-            <li key={skill} className="ws-tag">
-              {skill}
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className="first-resource-panel__actions">
-        <a
-          href={resource.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="cta-button cta-button--primary"
-          onClick={() => {
-            if (status === 'not_started') {
-              onUpdateStatus(resource.id, 'in_progress');
-            }
-          }}
-        >
-          <span>Start Learning</span>
-          <span className="cta-button__arrow">↗</span>
-        </a>
-
-        <button
-          type="button"
-          className="cta-button cta-button--secondary"
-          onClick={() =>
-            onUpdateStatus(
-              resource.id,
-              status === 'completed' ? 'in_progress' : 'completed',
-            )
-          }
-        >
-          {status === 'completed' ? 'Completed ✓' : 'Mark as Completed'}
-        </button>
-
-        <Link to="/learn" className="ws-inline-link">
-          All learning resources →
-        </Link>
-      </div>
-    </section>
-  );
-}
 
 export function DashboardPage() {
   const {
@@ -153,12 +66,10 @@ export function DashboardPage() {
   const firstResourceStatus = firstResource
     ? progress.resourceStatuses[firstResource.id] ?? 'not_started'
     : 'not_started';
-  const completedMilestoneCount = plan
-    ? plan.roadmap.filter((m) => progress.completedMilestoneIds.includes(m.id)).length
-    : 0;
-  const firstIncompleteId = plan?.roadmap.find(
-    (m) => !progress.completedMilestoneIds.includes(m.id),
-  )?.id;
+  const { completedCount: completedMilestoneCount, firstIncompleteId, completedIds } = summarizeRoadmapProgress(
+    plan?.roadmap ?? [],
+    progress.completedMilestoneIds,
+  );
 
   return (
     <WorkspaceShell
@@ -227,11 +138,14 @@ export function DashboardPage() {
             />
 
             {firstResource && (
-              <FirstLearningResourcePanel
-                resource={firstResource}
-                status={firstResourceStatus}
-                onUpdateStatus={updateResourceStatus}
-              />
+              <section className="first-resource-panel" aria-labelledby="first-resource-heading">
+                <LearningResourceContent
+                  resource={firstResource}
+                  status={firstResourceStatus}
+                  onUpdateStatus={updateResourceStatus}
+                  placement="overview"
+                />
+              </section>
             )}
 
             <section className="overview-section" aria-label="Roadmap preview">
@@ -246,7 +160,7 @@ export function DashboardPage() {
 
               <ol className="roadmap-preview-list">
                 {plan.roadmap.slice(0, ROADMAP_PREVIEW_COUNT).map((milestone) => {
-                  const isDone = progress.completedMilestoneIds.includes(milestone.id);
+                  const isDone = completedIds.has(milestone.id);
                   const isCurrent = !isDone && milestone.id === firstIncompleteId;
 
                   return (

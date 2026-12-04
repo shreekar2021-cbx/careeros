@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { WorkspaceEmptyState, WorkspacePlanStatus } from '../components/workspace/WorkspacePlanStates';
 import { WorkspaceShell } from '../components/workspace/WorkspaceShell';
 import { useActiveCareerIntelligence } from '../hooks/useActiveCareerIntelligence';
+import { summarizeRoadmapProgress } from '../utils/roadmapProgress';
 
 export function RoadmapPage() {
   const {
@@ -21,13 +23,10 @@ export function RoadmapPage() {
     document.title = 'Career Roadmap — CareerOS';
   }, []);
 
-  const completedCount = plan
-    ? plan.roadmap.filter((m) => progress.completedMilestoneIds.includes(m.id)).length
-    : 0;
-
-  const firstIncompleteId = plan?.roadmap.find(
-    (m) => !progress.completedMilestoneIds.includes(m.id),
-  )?.id;
+  const { completedCount, firstIncompleteId, completedIds } = summarizeRoadmapProgress(
+    plan?.roadmap ?? [],
+    progress.completedMilestoneIds,
+  );
 
   return (
     <WorkspaceShell
@@ -40,28 +39,11 @@ export function RoadmapPage() {
     >
       <section aria-labelledby="roadmap-heading">
         {!session.profile ? (
-          <div className="ws-empty-state">
-            <h1
-              id="roadmap-heading"
-              data-route-heading="true"
-              tabIndex={-1}
-              className="ws-title"
-            >
-              No career roadmap yet.
-            </h1>
-            <p className="ws-subtitle">
-              Complete onboarding or load a demo student profile to generate a sequential
-              roadmap tailored to your learning pace.
-            </p>
-            <div className="ws-error-box__actions">
-              <Link to="/onboarding" className="cta-button cta-button--primary">
-                Begin Your Journey
-              </Link>
-              <Link to="/demo" className="cta-button cta-button--secondary">
-                Explore Demo
-              </Link>
-            </div>
-          </div>
+          <WorkspaceEmptyState
+            headingId="roadmap-heading"
+            title="No career roadmap yet."
+            description="Complete onboarding or load a demo student profile to generate a sequential roadmap tailored to your learning pace."
+          />
         ) : (
           <>
             <header className="ws-page-header ws-page-header--split">
@@ -89,32 +71,20 @@ export function RoadmapPage() {
               </Link>
             </header>
 
-            {loading && !plan && (
-              <div className="ws-loading" role="status" aria-live="polite">
-                <div className="ws-loading__bar" />
-                <p className="ws-loading__title">Building your career roadmap…</p>
-              </div>
-            )}
-
-            {error && !loading && !plan && (
-              <div className="ws-error-box" role="alert">
-                <p className="ws-error-box__copy">{error}</p>
-                <button
-                  type="button"
-                  className="cta-button cta-button--primary"
-                  onClick={regenerate}
-                >
-                  Retry Generation
-                </button>
-              </div>
+            {!plan && (
+              <WorkspacePlanStatus
+                loading={loading}
+                loadingLabel="Building your career roadmap…"
+                error={error}
+                retryLabel="Retry Generation"
+                onRetry={regenerate}
+              />
             )}
 
             {plan && (
               <ol className="timeline">
                 {plan.roadmap.map((milestone) => {
-                  const isCompleted = progress.completedMilestoneIds.includes(
-                    milestone.id,
-                  );
+                  const isCompleted = completedIds.has(milestone.id);
                   const isCurrent = !isCompleted && milestone.id === firstIncompleteId;
                   const statusLabel = isCompleted
                     ? 'Completed'
